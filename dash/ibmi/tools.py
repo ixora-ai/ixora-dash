@@ -108,14 +108,20 @@ def build_analyst_tools(knowledge: Knowledge) -> list:
 
     The Analyst gets the full curated metric tools (``dash_metrics``) plus
     the DASHWORK discovery tools (``dashwork_discovery``) plus the MCP
-    server's built-in schema/SQL tools. Writes are impossible on this path
-    (DASHMCP profile + JDBC ``access=read only``), so no confirmation gate
-    is needed — it would only add friction.
+    server's built-in schema/SQL tools.
+
+    ``execute_sql`` is confirmation-gated even though the Analyst's path
+    rides DASHMCP (JDBC ``access=read only`` + ``*USE``-only OS authority).
+    The Analyst's curated tools and ``describe_sql_object`` /
+    ``list_tables_in_schema`` etc. cover the safe everyday surface; raw
+    ``execute_sql`` is the one tool that lets the agent compose arbitrary
+    SQL, so the user sees it before it runs.
     """
     return [
         ibmi_tools(
             ["dash_metrics", "dashwork_discovery"],
             include_tools=DEFAULT_MCP_TOOLS,
+            requires_confirmation_tools=["execute_sql"],
         ),
         create_save_validated_query_tool(knowledge),
         ReasoningTools(),
@@ -127,11 +133,9 @@ def build_engineer_tools(knowledge: Knowledge) -> list:
 
     Two confirmation gates protect against accidental damage:
 
-    1. ``execute_sql`` (MCP) requires confirmation. The Engineer's MCP path
-       still rides DASHMCP (read-only at the JDBC layer), but ad-hoc SQL
-       from the Engineer's reasoning chain is the riskiest read surface in
-       the stack — large scans, cross-library probes, anything that touches
-       DASHDATA. The user sees the SQL before it runs.
+    1. ``execute_sql`` (MCP) requires confirmation — same reasoning as the
+       Analyst above, plus the Engineer is more likely to compose
+       cross-library probes during a materialization plan.
 
     2. ``materialize_dash_artifact`` carries its own ``requires_confirmation``
        on its ``@tool`` decorator (see ``dash/ibmi/materialize.py``). Every
