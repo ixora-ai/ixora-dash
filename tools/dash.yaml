@@ -1,0 +1,259 @@
+# Dash — curated read tools over DASHDATA (IBM i / Db2 for i)
+#
+# Five tools answering canonical SaaS-metrics questions the Dash team is
+# asked daily. The Analyst should reach for these before composing raw
+# `run-sql-query` calls — they bake in the right joins, filters, and
+# Db2 for i dialect (FETCH FIRST, YEAR()/MONTH(), interval arithmetic).
+#
+# All tools are read-only against DASHDATA. Discovery tools for the
+# Engineer-materialized DASHWORK schema live in dashwork.yaml.
+
+sources:
+  ibmi-dashdata:
+    host: ${DB2I_HOST}
+    user: ${DB2I_USER}
+    password: ${DB2I_PASS}
+    port: ${DB2I_PORT:-8076}
+    ignore-unauthorized: true
+
+tools:
+
+  monthly_mrr:
+    source: ibmi-dashdata
+    description: |
+      Monthly recurring revenue (MRR) summed by period for active
+      subscriptions whose START_DATE falls in the given year range.
+      Returns one row per YYYYMM period with total MRR. Use this for
+      "what is our MRR trend?" or "MRR by month last year" questions.
+    statement: |
+      SELECT (YEAR(START_DATE) * 100) + MONTH(START_DATE) AS PERIOD,
+             SUM(MRR)                                     AS TOTAL_MRR,
+             COUNT(*)                                     AS ACTIVE_SUBS
+      FROM DASHDATA.SUBSCRIPTIONS
+      WHERE YEAR(START_DATE) BETWEEN :year_from AND :year_to
+        AND STATUS = 'active'
+      GROUP BY (YEAR(START_DATE) * 100) + MONTH(START_DATE)
+      ORDER BY PERIOD
+    parameters:
+      - name: year_from
+        type: integer
+        description: "Earliest signup year to include (inclusive), e.g. 2023"
+        required: true
+        min: 2000
+        max: 2100
+      - name: year_to
+        type: integer
+        description: "Latest signup year to include (inclusive), e.g. 2025"
+        required: true
+        min: 2000
+        max: 2100
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "saas-metrics"
+      title: "Monthly MRR"
+
+  churn_by_cohort:
+    source: ibmi-dashdata
+    description: |
+      For customers whose first subscription started in the given
+      signup-month cohort (YYYYMM), what percentage have churned?
+      A customer is counted as churned if any of their subscriptions
+      has ENDED_AT NOT NULL. Returns cohort size, churned count, and
+      churn percentage.
+    statement: |
+      WITH COHORT AS (
+        SELECT DISTINCT CUSTOMER_ID
+        FROM DASHDATA.SUBSCRIPTIONS
+        WHERE (YEAR(START_DATE) * 100) + MONTH(START_DATE) = :cohort_year_month
+      ),
+      CHURNED AS (
+        SELECT DISTINCT S.CUSTOMER_ID
+        FROM DASHDATA.SUBSCRIPTIONS S
+        JOIN COHORT C ON C.CUSTOMER_ID = S.CUSTOMER_ID
+        WHERE S.ENDED_AT IS NOT NULL
+      )
+      SELECT :cohort_year_month                            AS COHORT_PERIOD,
+             (SELECT COUNT(*) FROM COHORT)                 AS COHORT_SIZE,
+             (SELECT COUNT(*) FROM CHURNED)                AS CHURNED_COUNT,
+             CASE
+               WHEN (SELECT COUNT(*) FROM COHORT) = 0 THEN 0
+               ELSE (DECIMAL((SELECT COUNT(*) FROM CHURNED), 10, 4)
+                     / DECIMAL((SELECT COUNT(*) FROM COHORT), 10, 4)) * 100
+             END                                           AS CHURN_PCT
+      FROM SYSIBM.SYSDUMMY1
+    parameters:
+      - name: cohort_year_month
+        type: integer
+        description: "Cohort signup month as YYYYMM (e.g. 202401 for Jan 2024)"
+        required: true
+        min: 200001
+        max: 210012
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "saas-metrics"
+      title: "Churn by Cohort"
+
+  top_at_risk_customers:
+    source: ibmi-dashdata
+    description: |
+      Top N customers ranked by churn risk. Risk score blends usage
+      health and support load:
+        risk = 0.5 * (1 - usage_pct) + 0.5 * (open_tickets / total_tickets)
+      where usage_pct is the customer's recent (last 90 days) API call
+      total normalised across customers, and ticket counts come from
+      DASHDATA.SUPPORT_TICKETS. Higher score = higher risk. Returns
+      company info, risk components, and the composite score.
+    statement: |
+      WITH RECENT_USAGE AS (
+        SELECT CUSTOMER_ID,
+               SUM(API_CALLS) AS RECENT_CALLS
+        FROM DASHDATA.USAGE_METRICS
+        WHERE METRIC_DATE >= CURRENT_DATE - 90 DAYS
+        GROUP BY CUSTOMER_ID
+      ),
+      USAGE_BOUNDS AS (
+        SELECT MAX(RECENT_CALLS) AS MAX_CALLS
+        FROM RECENT_USAGE
+      ),
+      TICKET_STATS AS (
+        SELECT CUSTOMER_ID,
+               COUNT(*)                                              AS TOTAL_TICKETS,
+               SUM(CASE WHEN STATUS IN ('open', 'in_progress')
+                        THEN 1 ELSE 0 END)                           AS OPEN_TICKETS
+        FROM DASHDATA.SUPPORT_TICKETS
+        GROUP BY CUSTOMER_ID
+      )
+      SELECT C.ID                                                    AS CUSTOMER_ID,
+             C.COMPANY_NAME,
+             C.INDUSTRY,
+             C.COMPANY_SIZE,
+             COALESCE(RU.RECENT_CALLS, 0)                            AS RECENT_CALLS,
+             COALESCE(TS.TOTAL_TICKETS, 0)                           AS TOTAL_TICKETS,
+             COALESCE(TS.OPEN_TICKETS, 0)                            AS OPEN_TICKETS,
+             (0.5 * (1 - (CASE
+                            WHEN UB.MAX_CALLS = 0 OR UB.MAX_CALLS IS NULL THEN 0
+                            ELSE DECIMAL(COALESCE(RU.RECENT_CALLS, 0), 18, 6)
+                                 / DECIMAL(UB.MAX_CALLS, 18, 6)
+                          END))
+              + 0.5 * (CASE
+                         WHEN COALESCE(TS.TOTAL_TICKETS, 0) = 0 THEN 0
+                         ELSE DECIMAL(COALESCE(TS.OPEN_TICKETS, 0), 18, 6)
+                              / DECIMAL(TS.TOTAL_TICKETS, 18, 6)
+                       END))                                         AS RISK_SCORE
+      FROM DASHDATA.CUSTOMERS C
+      LEFT JOIN RECENT_USAGE RU ON RU.CUSTOMER_ID = C.ID
+      LEFT JOIN TICKET_STATS TS ON TS.CUSTOMER_ID = C.ID
+      CROSS JOIN USAGE_BOUNDS UB
+      WHERE C.STATUS = 'active'
+      ORDER BY RISK_SCORE DESC
+      FETCH FIRST :row_limit ROWS ONLY
+    parameters:
+      - name: row_limit
+        type: integer
+        description: "How many top-risk customers to return"
+        default: 10
+        min: 1
+        max: 100
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "saas-metrics"
+      title: "Top At-Risk Customers"
+
+  ticket_satisfaction_summary:
+    source: ibmi-dashdata
+    description: |
+      Customer-satisfaction (CSAT) summary over DASHDATA.SUPPORT_TICKETS.
+      Returns the count of tickets at each satisfaction score (1-5),
+      the count of unrated tickets (SATISFACTION_SCORE IS NULL — about
+      30% in this dataset), plus mean/min/max over rated tickets only.
+    statement: |
+      SELECT
+        SUM(CASE WHEN SATISFACTION_SCORE = 1 THEN 1 ELSE 0 END) AS SCORE_1,
+        SUM(CASE WHEN SATISFACTION_SCORE = 2 THEN 1 ELSE 0 END) AS SCORE_2,
+        SUM(CASE WHEN SATISFACTION_SCORE = 3 THEN 1 ELSE 0 END) AS SCORE_3,
+        SUM(CASE WHEN SATISFACTION_SCORE = 4 THEN 1 ELSE 0 END) AS SCORE_4,
+        SUM(CASE WHEN SATISFACTION_SCORE = 5 THEN 1 ELSE 0 END) AS SCORE_5,
+        SUM(CASE WHEN SATISFACTION_SCORE IS NULL THEN 1 ELSE 0 END) AS UNRATED,
+        AVG(CASE WHEN SATISFACTION_SCORE IS NOT NULL
+                 THEN DECIMAL(SATISFACTION_SCORE, 10, 4) END)  AS MEAN_RATED,
+        MIN(SATISFACTION_SCORE)                                AS MIN_RATED,
+        MAX(SATISFACTION_SCORE)                                AS MAX_RATED,
+        COUNT(*)                                               AS TOTAL_TICKETS
+      FROM DASHDATA.SUPPORT_TICKETS
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "saas-metrics"
+      title: "Ticket Satisfaction Summary"
+
+  revenue_by_industry:
+    source: ibmi-dashdata
+    description: |
+      MRR aggregated by CUSTOMERS.INDUSTRY for subscriptions that were
+      active at any point in the last N months. A subscription counts
+      as active in the window if it has STATUS='active', or if its
+      ENDED_AT falls within the window. Returns industry, active
+      customer count, active subscription count, and SUM(MRR).
+    statement: |
+      SELECT C.INDUSTRY,
+             COUNT(DISTINCT C.ID) AS CUSTOMER_COUNT,
+             COUNT(S.ID)          AS SUBSCRIPTION_COUNT,
+             SUM(S.MRR)           AS TOTAL_MRR
+      FROM DASHDATA.SUBSCRIPTIONS S
+      JOIN DASHDATA.CUSTOMERS C ON C.ID = S.CUSTOMER_ID
+      WHERE S.STATUS = 'active'
+         OR S.ENDED_AT >= CURRENT_DATE - :window_months MONTHS
+      GROUP BY C.INDUSTRY
+      ORDER BY TOTAL_MRR DESC
+    parameters:
+      - name: window_months
+        type: integer
+        description: "Look-back window in months for counting active subscriptions"
+        default: 12
+        min: 1
+        max: 60
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "saas-metrics"
+      title: "Revenue by Industry"
+
+toolsets:
+  dash_metrics:
+    title: "Dash SaaS Metrics"
+    description: "Curated read tools over DASHDATA for canonical SaaS questions"
+    tools:
+      - monthly_mrr
+      - churn_by_cohort
+      - top_at_risk_customers
+      - ticket_satisfaction_summary
+      - revenue_by_industry
+
+metadata:
+  version: "1.0.0"
+  description: "Curated DASHDATA read tools for the Dash analyst team"
+  domain: "dash"
+  category: "saas-metrics"
