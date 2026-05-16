@@ -37,13 +37,26 @@ DASH_LIB = os.environ.get("DASH_IBMI_DASH_LIB", "DASHWORK")
 # ---------------------------------------------------------------------------
 # Connection credentials (Engineer profile)
 # ---------------------------------------------------------------------------
+def _require_env(key: str) -> str:
+    """Read an env var or fail with a clear message.
+
+    Called lazily from ``engineer_pool`` so import-time evaluation in
+    environments without IBM i credentials (e.g. tests, ``ruff check``)
+    keeps working.
+    """
+    val = os.environ.get(key)
+    if not val:
+        raise RuntimeError(f"required env var {key} is not set for the DASHENG mapepire pool")
+    return val
+
+
 def _engineer_creds() -> DaemonServer:
     """Build mapepire credentials for the Engineer profile (DASHENG)."""
     return DaemonServer(
-        host=os.environ.get("DB2I_HOST"),
-        port=os.environ.get("DB2I_PORT", 8076),
+        host=_require_env("DB2I_HOST"),
+        port=int(os.environ.get("DB2I_PORT", "8076")),
         user=os.environ.get("DASH_IBMI_ENG_USER", "DASHENG"),
-        password=os.environ.get("DASH_IBMI_ENG_PASS"),
+        password=_require_env("DASH_IBMI_ENG_PASS"),
         ignoreUnauthorized=True,
     )
 
@@ -70,7 +83,7 @@ def engineer_pool() -> Pool:
             creds=_engineer_creds(),
             max_size=4,
             starting_size=1,
-            opts=_engineer_options(),
+            opts=_engineer_options(),  # type: ignore[arg-type]
         )
     )
 
