@@ -1,7 +1,27 @@
+# =============================================================================
+# ixora-dash — local dev stack
+# =============================================================================
+#
+# Three services:
+#   agentos-db        Postgres + pgvector — AgentOS infra (sessions, traces,
+#                     learning, knowledge embeddings). No business data.
+#   ibmi-mcp-server   IBM i tools server — exposes tools/*.yaml over MCP.
+#                     Reads DASHDATA/DASHWORK as the DASHMCP profile
+#                     (access=read only at the JDBC layer).
+#   dash-api          FastAPI app running the Dash team (Leader + Analyst
+#                     + Engineer). Engineer connects to IBM i directly as
+#                     DASHENG to write DASHWORK artifacts.
+#
+# Usage:
+#   docker compose up -d        # default stack
+#   docker compose down         # stop everything
+#
+# =============================================================================
+
 services:
-  dash-db:
+  agentos-db:
     image: agnohq/pgvector:18
-    container_name: dash-db
+    container_name: agentos-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-ai}
@@ -11,6 +31,38 @@ services:
       - pgdata:/var/lib/postgresql
     ports:
       - "${DB_PORT:-5432}:5432"
+    networks:
+      - dash
+
+  ibmi-mcp-server:
+    image: ghcr.io/ibm/ibmi-mcp-server:${MCP_SERVER_VERSION:-v0.5.1}
+    container_name: ibmi-mcp-server
+    restart: unless-stopped
+    ports:
+      - "3010:3010"
+    environment:
+      # IBM i target — the MCP server uses the DASHMCP read-only profile
+      DB2I_HOST: ${DB2I_HOST}
+      DB2I_USER: ${DASH_IBMI_MCP_USER:-DASHMCP}
+      DB2I_PASS: ${DASH_IBMI_MCP_PASS}
+      DB2I_PORT: ${DB2I_PORT:-8076}
+      DB2I_JDBC_OPTIONS: "naming=system;libraries=DASHDATA,DASHWORK;access=read only"
+      # Transport
+      MCP_TRANSPORT_TYPE: http
+      MCP_HTTP_PORT: "3010"
+      MCP_HTTP_HOST: 0.0.0.0
+      # Tools / YAML pickup
+      TOOLS_YAML_PATH: /usr/src/app/tools
+      IBMI_ENABLE_DEFAULT_TOOLS: "true"
+      YAML_AUTO_RELOAD: "true"
+    volumes:
+      - ./tools:/usr/src/app/tools:rw
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3010/healthz').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})\""]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 3s
     networks:
       - dash
 
@@ -27,24 +79,41 @@ services:
     volumes:
       - .:/app
     environment:
+      # Runtime
       - RUNTIME_ENV=dev
       - AGNO_DEBUG=True
       - AGENTOS_URL=http://127.0.0.1:8000
       - PYTHONPATH=/app
-      # Database
-      - DB_HOST=dash-db
+      - WAIT_FOR_DB=True
+      # Model
+      - DEFAULT_MODEL_ID=${DEFAULT_MODEL_ID:-anthropic:claude-sonnet-4-6}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      # Postgres (AgentOS infra)
+      - DB_HOST=agentos-db
       - DB_PORT=5432
       - DB_USER=${DB_USER:-ai}
       - DB_PASS=${DB_PASS:-ai}
       - DB_DATABASE=${DB_DATABASE:-ai}
-      - WAIT_FOR_DB=True
-      # API keys
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      # Slack
+      # MCP server
+      - MCP_URL=http://ibmi-mcp-server:3010/mcp
+      # IBM i — Engineer profile (direct writes to DASHWORK)
+      - DB2I_HOST=${DB2I_HOST}
+      - DB2I_PORT=${DB2I_PORT:-8076}
+      - DASH_IBMI_ENG_USER=${DASH_IBMI_ENG_USER}
+      - DASH_IBMI_ENG_PASS=${DASH_IBMI_ENG_PASS}
+      - DASH_IBMI_MCP_USER=${DASH_IBMI_MCP_USER:-DASHMCP}
+      - DASH_IBMI_MCP_PASS=${DASH_IBMI_MCP_PASS}
+      - DASH_IBMI_SOURCE_LIB=${DASH_IBMI_SOURCE_LIB:-DASHDATA}
+      - DASH_IBMI_DASH_LIB=${DASH_IBMI_DASH_LIB:-DASHWORK}
+      # Slack (optional)
       - SLACK_TOKEN=${SLACK_TOKEN:-}
       - SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET:-}
     depends_on:
-      - dash-db
+      agentos-db:
+        condition: service_started
+      ibmi-mcp-server:
+        condition: service_healthy
     networks:
       - dash
     extra_hosts:
