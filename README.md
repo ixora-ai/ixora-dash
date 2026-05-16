@@ -50,34 +50,58 @@ docker exec -it ixora-dash-api python -m dash
 
 ## What the stack looks like
 
-Three layers: client surfaces, the agent runtime, and storage. The agent runtime reaches IBM i through the MCP server (reads) and direct mapepire (Engineer writes only). Postgres is purely AgentOS plumbing — no business data ever lives there.
+Two roles, two transports, two libraries — with a feedback loop. The Engineer materializes derived data the Analyst then prefers, and the boundary between source and derived data is enforced at the IBM i kernel, not in prompts.
 
 ```
-              ┌─────────────────────────────────────────────────┐
-   CLIENT     │   AgentOS web UI  ·  Slack  ·  CLI              │
-              └────────────────────────┬────────────────────────┘
-                                       │ HTTP :8001
-              ┌────────────────────────▼────────────────────────┐
-   AGENTS     │   ixora-dash-api                                │
-              │   Leader  ·  Analyst  ·  Engineer  (Agno team)  │
-              └──┬───────────────────┬─────────────────┬────────┘
-                 │                   │                 │
-                 │ sessions          │ reads           │ writes
-                 │ knowledge         │ (both agents)   │ (Engineer only —
-                 │ traces            │                 │  materialize_dash_artifact)
-                 │                   │                 │
-              ┌──▼─────────────┐  ┌──▼─────────────┐   │
-   STORAGE    │ ixora-dash-db  │  │ ixora-dash-mcp │   │
-              │ Postgres +     │  │ IBM i MCP      │   │
-              │ pgvector       │  │ server         │   │
-              └────────────────┘  └────────┬───────┘   │
-                                           │           │
-                                           ▼           ▼
-                                       ┌──────────────────────┐
-                                       │  IBM i (Db2 for i)   │
-                                       │  DASHDATA · DASHWORK │
-                                       └──────────────────────┘
+                ┌─────────────────────────────────────────────┐
+                │              DASH TEAM                      │
+                │                                             │
+                │   Leader  ──►   Analyst     Engineer        │
+                │                 (queries)   (materializes)  │
+                └─────────────────┬──────────────┬────────────┘
+                                  │              │
+              ──────────────────  │ ──────────── │ ────────────────
+                  READ PATH       │              │    WRITE PATH
+                 (both agents)    │              │  (Engineer only)
+                                  ▼              ▼
+                     ┌────────────────────┐   ┌────────────────────┐
+                     │  ibmi-mcp-server   │   │  mapepire-python   │
+                     │                    │   │                    │
+                     │  as DASHMCP        │   │  as DASHENG        │
+                     │  · *USE only       │   │  · *USE  DASHDATA  │
+                     │  · JDBC RO         │   │  · *ALL  DASHWORK  │
+                     │                    │   │  · assert_dash_write│
+                     └──────────┬─────────┘   └──────────┬─────────┘
+                                │                        │
+                                └────────────┬───────────┘
+                                             │
+                                             ▼
+                ┌────────────────────────────────────────────────┐
+                │              IBM i  (Db2 for i)                │
+                │                                                │
+                │      ┌──────────────┐                          │
+                │      │  DASHDATA    │   source · seeded once   │
+                │      │  CUSTOMERS,  │   read-only to agents    │
+                │      │  SUBSCRIPTNS,│                          │
+                │      │  INVOICES …  │                          │
+                │      └──────┬───────┘                          │
+                │             │  joined in CREATE VIEW /         │
+                │             │  CREATE TABLE AS SELECT          │
+                │             ▼                                  │
+                │      ┌──────────────┐                          │
+                │      │  DASHWORK    │   derived · Engineer     │
+                │      │  MONTHLY_MRR,│   materializes; Analyst  │
+                │      │  CHURN_RISK… │   discovers + prefers    │
+                │      └──────────────┘                          │
+                │                                                │
+                └────────────────────────────────────────────────┘
 ```
+
+Supporting cast — not the story, just there:
+
+- **AgentOS surfaces** (web UI, Slack, CLI) → `ixora-dash-api` on `localhost:8001`
+- **`ixora-dash-db`** (Postgres + pgvector) → sessions, traces, knowledge embeddings, learning — no business data here
+- Three Docker services total: `ixora-dash-api` (built), `ixora-dash-mcp` (`ghcr.io/ibm/ibmi-mcp-server`), `ixora-dash-db` (`agnohq/pgvector:18`). MCP is network-only, not exposed to the host.
 
 Three Docker services:
 
