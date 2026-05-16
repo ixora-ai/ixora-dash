@@ -119,6 +119,12 @@ services:
       - DASH_IBMI_MCP_PASS=${DASH_IBMI_MCP_PASS}
       - DASH_IBMI_SOURCE_LIB=${DASH_IBMI_SOURCE_LIB:-DASHDATA}
       - DASH_IBMI_DASH_LIB=${DASH_IBMI_DASH_LIB:-DASHWORK}
+      # IBM i admin profile — only consumed by scripts/ibmi_provision.py and
+      # scripts/load_ibmi_data.py when run inside this container (e.g.
+      # docker exec ixora-dash-api python scripts/ibmi_provision.py).
+      # Never read by the agent at runtime.
+      - DB2I_ADMIN_USER=${DB2I_ADMIN_USER}
+      - DB2I_ADMIN_PASS=${DB2I_ADMIN_PASS}
       # Slack (optional)
       - SLACK_TOKEN=${SLACK_TOKEN:-}
       - SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET:-}

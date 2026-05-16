@@ -37,7 +37,8 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-from mapepire_python import DaemonServer, SQLJob
+from mapepire_python import DaemonServer
+from mapepire_python.client.sql_job import SQLJob
 
 # Reuse the generator from agno-dev/dash unchanged. The repo root is on sys.path
 # whether this is invoked as `python scripts/load_ibmi_data.py` (parent dir is auto-added

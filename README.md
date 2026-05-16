@@ -14,32 +14,27 @@ Built on [Agno](https://docs.agno.com). Chat via the [AgentOS](https://os.agno.c
 
 You need:
 
-- An **IBM i system** reachable from your machine with the [mapepire daemon](https://mapepire-ibmi.github.io/) running on port 8076.
+- An **IBM i system** reachable from the Docker network with the [mapepire daemon](https://mapepire-ibmi.github.io/) running on port 8076.
 - An IBM i profile with `*SECADM` + `*ALLOBJ` for one-time provisioning (e.g. `QSECOFR` or your `*SECOFR` profile).
 - **Docker** (or Podman) and **Docker Compose**.
-- **Python 3.12+** with `uv` (for the provisioning + data-loader scripts that run host-side).
 - An **Anthropic** or **OpenAI** API key.
 
-Five commands from a fresh clone to a healthy AgentOS:
+All scripts (provisioning, data load, knowledge seed) run **inside the container** — you don't need a local Python venv or `uv` install.
+
+Four commands from a fresh clone to a healthy AgentOS:
 
 ```sh
 # 1. Configure
 cp example.env .env
-# Edit .env — fill in DB2I_HOST, the IBM i admin creds, DASHENG/DASHMCP
-# passwords, and your model API key.
+# Edit .env — DB2I_HOST, IBM i admin creds (DB2I_ADMIN_USER/PASS),
+# DASHENG/DASHMCP passwords, your model API key.
 
-# 2. Provision IBM i (one-time, run from your machine)
-uv venv && . .venv/bin/activate
-uv pip install mapepire-python
-python scripts/ibmi_provision.py
-
-# 3. Load sample data into DASHDATA
-python scripts/load_ibmi_data.py --drop
-
-# 4. Start the stack
+# 2. Start the stack (Postgres + MCP server + dash-api boot; IBM i not yet touched)
 docker compose up -d
 
-# 5. Seed the knowledge base
+# 3. Provision IBM i + load sample data + seed knowledge — all from inside the api container
+docker exec ixora-dash-api python scripts/ibmi_provision.py
+docker exec ixora-dash-api python scripts/load_ibmi_data.py --drop
 docker exec ixora-dash-api python scripts/load_knowledge.py
 ```
 
@@ -48,6 +43,8 @@ AgentOS is now live at **http://localhost:8001**. Connect from [os.agno.com](htt
 ```sh
 docker exec -it ixora-dash-api python -m dash
 ```
+
+> **Re-seeding:** all three scripts are safe to re-run. `ibmi_provision.py` skips objects that already exist; `load_ibmi_data.py --drop` recreates DASHDATA tables from scratch; `load_knowledge.py --recreate` rebuilds the pgvector embeddings.
 
 ---
 
@@ -154,11 +151,11 @@ See `example.env` for the full annotated set.
 All CL is dispatched through `CALL QSYS2.QCMDEXC(...)` over mapepire — no 5250 terminal needed. The script is idempotent: re-running on an already-provisioned system skips `CPF2111`/`CPF2214`/`CPF22DE`/`CPF2253`.
 
 ```sh
-python scripts/ibmi_provision.py
+docker exec ixora-dash-api python scripts/ibmi_provision.py
 # Dry-run mode:
-python scripts/ibmi_provision.py --dry-run
+docker exec ixora-dash-api python scripts/ibmi_provision.py --dry-run
 # Tear down (reverses provisioning):
-python scripts/ibmi_provision.py --teardown
+docker exec ixora-dash-api python scripts/ibmi_provision.py --teardown
 ```
 
 ---
@@ -168,9 +165,9 @@ python scripts/ibmi_provision.py --teardown
 `scripts/load_ibmi_data.py` regenerates `~31k` rows of synthetic SaaS data and bulk-inserts them into `DASHDATA` via batched mapepire INSERTs. Per-table `GRTOBJAUT` is issued after each `CREATE TABLE` so `DASHENG`/`DASHMCP` can read every newly-loaded file.
 
 ```sh
-python scripts/load_ibmi_data.py --drop      # drop tables first
-python scripts/load_ibmi_data.py --seed 99   # reproducible with a different seed
-python scripts/load_ibmi_data.py --grants-only  # re-issue authorities only
+docker exec ixora-dash-api python scripts/load_ibmi_data.py --drop          # drop tables first
+docker exec ixora-dash-api python scripts/load_ibmi_data.py --seed 99       # reproducible with a different seed
+docker exec ixora-dash-api python scripts/load_ibmi_data.py --grants-only   # re-issue authorities only
 ```
 
 Long SQL names (`SUBSCRIPTIONS`, `USAGE_METRICS`, `SUPPORT_TICKETS`, `PLAN_CHANGES`) are pinned to predictable IBM i system names via `FOR SYSTEM NAME` — otherwise Db2 for i auto-generates names like `SUBSC00001` that CL commands can't address reliably.
@@ -244,8 +241,8 @@ python -m unittest discover tests -v
 ## Tear down
 
 ```sh
-docker compose down -v                      # stop services + drop pgvector volume
-python scripts/ibmi_provision.py --teardown # DLTUSRPRF + DLTLIB on the IBM i
+docker compose down -v                                              # stop services + drop pgvector volume
+docker exec ixora-dash-api python scripts/ibmi_provision.py --teardown   # DLTUSRPRF + DLTLIB on the IBM i
 ```
 
 ---

@@ -40,7 +40,8 @@ import os
 import sys
 from dataclasses import dataclass
 
-from mapepire_python import DaemonServer, SQLJob
+from mapepire_python import DaemonServer
+from mapepire_python.client.sql_job import SQLJob
 
 
 # CPF messages we treat as "already in the desired state" — re-run is OK.
