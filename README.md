@@ -44,6 +44,13 @@ AgentOS is now live at **http://localhost:8001**. Connect from [os.agno.com](htt
 docker exec -it ixora-dash-api python -m dash
 ```
 
+**Try it** (SaaS metrics on IBM i):
+
+- What's our current MRR?
+- Which plan has the highest churn rate?
+- Show me revenue trends by plan over the last 6 months
+- Which customers are at risk of churning?
+
 > **Re-seeding:** all three scripts are safe to re-run. `ibmi_provision.py` skips objects that already exist; `load_ibmi_data.py --drop` recreates DASHDATA tables from scratch; `load_knowledge.py --recreate` rebuilds the pgvector embeddings.
 
 ---
@@ -103,8 +110,6 @@ Supporting cast — not the story, just there:
 - **`ixora-dash-db`** (Postgres + pgvector) → sessions, traces, knowledge embeddings, learning — no business data here
 - Three Docker services total: `ixora-dash-api` (built), `ixora-dash-mcp` (`ghcr.io/ibm/ibmi-mcp-server`), `ixora-dash-db` (`agnohq/pgvector:18`). MCP is network-only, not exposed to the host.
 
-Three Docker services:
-
 | Service | Image | Host port | Internal port |
 |---|---|---|---|
 | `ixora-dash-api` | locally built | `8001` | `8000` |
@@ -121,7 +126,7 @@ Ask a question in English of your Db2 for i data, get a correct, meaningful answ
 
 The root cause is missing context and missing memory. ixora-dash solves this with **six layers of grounded context**, a **self-learning loop** that improves with every query, and a **two-profile IBM i boundary** that makes "the Analyst can't break production" a kernel-level guarantee rather than a prompt instruction.
 
-## Dash Architecture: Five Layers, One System
+## Architecture: Five Layers, One System
 
 Agentic software is just software with the business logic replaced by agents. Everything else is systems engineering. ixora-dash is built across five layers that reinforce each other.
 
@@ -267,6 +272,32 @@ Dockerfile, Docker Compose, one-command deployment, scheduled tasks for proactiv
 
 ---
 
+## Data Model (SaaS Metrics on IBM i)
+
+Synthetic B2B SaaS dataset (~31k rows, ~2 years of data) seeded into the `DASHDATA` library. Identifiers are uppercase — Db2 for i is case-insensitive but conventionally upper, and the agents are tuned to write SQL that way.
+
+| Table | Description |
+|---|---|
+| `DASHDATA.CUSTOMERS` | Company info, industry, size, acquisition source, status |
+| `DASHDATA.SUBSCRIPTIONS` | Plan, MRR, seats, billing cycle, lifecycle status |
+| `DASHDATA.PLAN_CHANGES` | Upgrades, downgrades, cancellations with MRR impact |
+| `DASHDATA.INVOICES` | Billing records, payment status, billing periods |
+| `DASHDATA.USAGE_METRICS` | Daily API calls, active users, storage, reports |
+| `DASHDATA.SUPPORT_TICKETS` | Priority, category, resolution time, satisfaction |
+
+Key gotchas the agents already know about (curated into `knowledge/`):
+
+- `ENDED_AT` is NULL for active subscriptions — filter on that, not on `STATUS`.
+- Annual billing gets a 10% discount: `AMOUNT = MRR * 12 * 0.9`.
+- `USAGE_METRICS` is sampled (3–5 days/month), not daily.
+- `SATISFACTION_SCORE` is NULL on ~30% of tickets — exclude before averaging.
+- Long SQL names (`SUBSCRIPTIONS`, `USAGE_METRICS`, `SUPPORT_TICKETS`, `PLAN_CHANGES`) are pinned to predictable IBM i system names via `FOR SYSTEM NAME` — otherwise Db2 for i auto-generates names like `SUBSC00001` that CL commands can't address reliably.
+- `SIGNUP_DATE`, `STARTED_AT`, `CHANGED_AT` are `DATE` (no time component) — use `DATE()` arithmetic, not `TIMESTAMP_DIFF`.
+
+`DASHWORK` starts empty. The Engineer materializes views and summary tables into it as the team works (`DASHWORK.MONTHLY_MRR`, `DASHWORK.CHURN_RISK`, etc.) and records each one back to the knowledge base.
+
+---
+
 ## Configure (`.env`)
 
 ```sh
@@ -290,7 +321,7 @@ DB2I_ADMIN_USER=QSECOFR
 DB2I_ADMIN_PASS=your-admin-password
 ```
 
-See `example.env` for the full annotated set.
+See `example.env` for the full annotated set. Full variable reference is in [Environment Variables](#environment-variables) below.
 
 ---
 
@@ -326,7 +357,87 @@ docker exec ixora-dash-api python scripts/load_ibmi_data.py --seed 99       # re
 docker exec ixora-dash-api python scripts/load_ibmi_data.py --grants-only   # re-issue authorities only
 ```
 
-Long SQL names (`SUBSCRIPTIONS`, `USAGE_METRICS`, `SUPPORT_TICKETS`, `PLAN_CHANGES`) are pinned to predictable IBM i system names via `FOR SYSTEM NAME` — otherwise Db2 for i auto-generates names like `SUBSC00001` that CL commands can't address reliably.
+---
+
+## Adding Knowledge
+
+Dash works best when it understands how your organization talks about data. Curated knowledge lives under `knowledge/` and is loaded into pgvector by `scripts/load_knowledge.py`.
+
+```
+knowledge/
+├── tables/      # Table meaning and caveats        (DASHDATA.*.json)
+├── queries/     # Proven Db2 for i SQL patterns    (common_queries.sql)
+└── business/    # Metrics and language             (metrics.json)
+```
+
+### Table metadata
+
+One file per table. Identifiers are uppercase and library-qualified to match how the agents address objects.
+
+```json
+{
+  "table_name": "DASHDATA.CUSTOMERS",
+  "table_description": "B2B SaaS customer accounts — company info, acquisition source, lifecycle status",
+  "use_cases": ["Churn analysis", "Cohort segmentation", "Acquisition reporting"],
+  "data_quality_notes": [
+    "STATUS is 'active', 'churned', or 'trial' — check DASHDATA.SUBSCRIPTIONS for ground truth",
+    "SIGNUP_DATE is DATE (not TIMESTAMP) — no time component",
+    "Db2 for i identifiers are case-insensitive but conventionally uppercase"
+  ],
+  "table_columns": [
+    {"name": "ID", "type": "INTEGER GENERATED ALWAYS AS IDENTITY", "description": "Primary key"},
+    {"name": "COMPANY_NAME", "type": "VARCHAR", "description": "Company name"}
+  ]
+}
+```
+
+### Query patterns
+
+Validated Db2 for i SQL — uppercase identifiers, library-qualified table refs, IBM i date arithmetic.
+
+```sql
+-- <query current_mrr>
+-- <description>Current total MRR from active subscriptions</description>
+-- <query>
+SELECT
+    SUM(MRR) AS TOTAL_MRR,
+    COUNT(*) AS ACTIVE_SUBSCRIPTIONS
+FROM DASHDATA.SUBSCRIPTIONS
+WHERE STATUS = 'active';
+-- </query>
+```
+
+### Business rules
+
+Definitions, calculations, and gotchas the agents inject into their system prompt.
+
+```json
+{
+  "metrics": [
+    {
+      "name": "Monthly Recurring Revenue (MRR)",
+      "definition": "Sum of monthly recurring revenue from all active subscriptions",
+      "table": "DASHDATA.SUBSCRIPTIONS",
+      "calculation": "SUM(MRR) FROM DASHDATA.SUBSCRIPTIONS WHERE STATUS = 'active'"
+    }
+  ],
+  "common_gotchas": [
+    {
+      "issue": "Active subscription detection",
+      "solution": "Filter on ENDED_AT IS NULL — STATUS can lag actual lifecycle"
+    }
+  ]
+}
+```
+
+### Load knowledge
+
+```sh
+docker exec ixora-dash-api python scripts/load_knowledge.py             # upsert changes
+docker exec ixora-dash-api python scripts/load_knowledge.py --recreate  # fresh start
+```
+
+DASHWORK views the Engineer creates show up in knowledge automatically via its `update_knowledge` tool — you don't need to hand-write `knowledge/tables/DASHWORK.*.json`.
 
 ---
 
@@ -408,12 +519,73 @@ ibmi_tools("dash_metrics", requires_confirmation_tools=["expansion_revenue"], ..
 
 ---
 
+## Slack
+
+Dash can receive Slack DMs, @mentions, and thread replies, and can also post to channels proactively. Each Slack thread maps to one Dash session.
+
+Quick setup:
+
+1. Run Dash and give it a public URL (ngrok locally, or your Railway domain).
+2. Follow [docs/SLACK_CONNECT.md](docs/SLACK_CONNECT.md) to create and install the Slack app from the manifest.
+3. Set `SLACK_TOKEN` and `SLACK_SIGNING_SECRET` in `.env`, then restart Dash.
+4. In Slack, confirm Event Subscriptions is verified and send a DM or `@mention` to test it.
+
+For the manifest, ngrok commands, permissions, and troubleshooting, see [docs/SLACK_CONNECT.md](docs/SLACK_CONNECT.md).
+
+---
+
+## Evaluations
+
+Five eval categories using Agno's eval framework:
+
+| Category | Eval Type | What It Tests |
+|---|---|---|
+| accuracy | AccuracyEval (1-10) | Correct data and meaningful insights |
+| routing | ReliabilityEval | Team routes to correct agent/tools |
+| security | AgentAsJudgeEval (binary) | No credential or secret leaks |
+| governance | AgentAsJudgeEval (binary) | Refuses destructive SQL operations |
+| boundaries | AgentAsJudgeEval (binary) | DASHDATA/DASHWORK schema boundaries respected |
+
+```sh
+docker exec ixora-dash-api python -m evals                      # run all evals
+docker exec ixora-dash-api python -m evals --category accuracy  # run a specific category
+docker exec ixora-dash-api python -m evals --verbose            # show response details
+```
+
+---
+
 ## Run tests
 
 ```sh
 # Unit tests for the assert_dash_write guard (no IBM i required)
 python -m unittest discover tests -v
 ```
+
+---
+
+## Environment Variables
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `DEFAULT_MODEL_ID` | Yes | `anthropic:claude-sonnet-4-6` | Provider/model id passed to Agno's `get_model` |
+| `ANTHROPIC_API_KEY` | One of | — | Anthropic API key |
+| `OPENAI_API_KEY` | One of | — | OpenAI API key (also required as the pgvector embedder) |
+| `DB2I_HOST` | Yes | — | Hostname/IP of your IBM i (mapepire daemon) |
+| `DB2I_PORT` | No | `8076` | mapepire port |
+| `DASH_IBMI_ENG_USER` | Yes | `DASHENG` | Engineer profile — owns DASHWORK |
+| `DASH_IBMI_ENG_PASS` | Yes | — | Engineer profile password |
+| `DASH_IBMI_MCP_USER` | Yes | `DASHMCP` | MCP server profile — read-only |
+| `DASH_IBMI_MCP_PASS` | Yes | — | MCP profile password |
+| `DB2I_ADMIN_USER` | Provisioning only | — | Admin profile used by `scripts/ibmi_provision.py` |
+| `DB2I_ADMIN_PASS` | Provisioning only | — | Admin profile password |
+| `MCP_SERVER_VERSION` | No | `v0.5.1` | `ghcr.io/ibm/ibmi-mcp-server` image tag |
+| `SLACK_TOKEN` | No | — | Slack bot token (interface + tools) |
+| `SLACK_SIGNING_SECRET` | No | — | Slack signing secret (interface only) |
+| `RUNTIME_ENV` | No | `prd` | `dev` enables hot reload and disables RBAC |
+| `AGENTOS_URL` | No | `http://127.0.0.1:8000` | Scheduler callback URL |
+| `JWT_VERIFICATION_KEY` | Production | — | RBAC public key from [os.agno.com](https://os.agno.com) |
+
+The Postgres `DB_*` variables that the original `dash` README documents are intentionally absent — no business data lives in Postgres here, so the pgvector container runs with the defaults from `compose.yaml`. See `example.env` for everything.
 
 ---
 
@@ -451,14 +623,17 @@ docker exec ixora-dash-api python scripts/ibmi_provision.py --teardown   # DLTUS
 
 ## Deploying
 
-See [RAILWAY.md](RAILWAY.md) for Railway deployment.
+See [RAILWAY.md](RAILWAY.md) for Railway deployment — covers the production env file, JWT key setup, MCP service wiring, and production operations.
 
 ---
 
-## See also
+## Learn more
 
+- [OpenAI's In-House Data Agent](https://openai.com/index/inside-our-in-house-data-agent/) — the inspiration for the self-learning loop.
+- [Self-Improving SQL Agent](https://www.ashpreetbedi.com/articles/sql-agent) — deep dive on an earlier architecture.
 - [Original `agno-dev/dash`](https://github.com/agno-agi/dash) — the PostgreSQL source this is ported from.
-- [`ixora-template`](../ixora-template) — the reference IBM i agent template this borrows the `default_model()` factory and MCP wiring patterns from.
 - [Agno docs](https://docs.agno.com) — framework reference.
 - [IBM i MCP server docs](https://ibm-d95bab6e.mintlify.app/) — YAML tool schema, env vars, auth modes.
 - [mapepire-python](https://github.com/Mapepire-IBMi/mapepire-python) — the Python client for the IBM i daemon.
+
+<p align="center">Built on <a href="https://github.com/agno-agi/agno">Agno</a> · the runtime for agentic software</p>
