@@ -50,33 +50,33 @@ docker exec -it ixora-dash-api python -m dash
 
 ## What the stack looks like
 
+Three layers: client surfaces, the agent runtime, and storage. The agent runtime reaches IBM i through the MCP server (reads) and direct mapepire (Engineer writes only). Postgres is purely AgentOS plumbing — no business data ever lives there.
+
 ```
-┌──────────────────────────┐
-│   AgentOS web UI         │   ──> http://localhost:8001
-│   (os.agno.com)          │
-└────────────┬─────────────┘
-             │
-┌────────────┴─────────────┐
-│ ixora-dash-api           │   Leader + Analyst + Engineer (Agno team)
-│ FastAPI / AgentOS        │
-└──┬──────────────────┬────┘
-   │ pgvector         │ MCP reads          ┌──────────────────────────┐
-   │ sessions/traces  │ run-sql-query etc. │ IBM i (Db2 for i)        │
-   │                  ▼                    │                          │
-   │     ┌──────────────────────┐          │  DASHDATA  (source)      │
-   │     │ ixora-dash-mcp       │ ───────► │   *USE for DASHENG       │
-   │     │ DASHMCP profile      │          │   *USE for DASHMCP       │
-   │     │ access=read only     │          │                          │
-   │     └──────────────────────┘          │  DASHWORK  (engineer)    │
-   │                                       │   owned by DASHENG       │
-   │ mapepire writes                       │   *USE for DASHMCP       │
-   │ materialize_dash_artifact only        │                          │
-   └─────────────────────────────────────► │                          │
-                                           └──────────────────────────┘
-┌──────────────────────────┐
-│ ixora-dash-db            │   Postgres + pgvector — AgentOS infra only.
-│ agnohq/pgvector:18       │   Sessions, traces, knowledge, learning.
-└──────────────────────────┘
+              ┌─────────────────────────────────────────────────┐
+   CLIENT     │   AgentOS web UI  ·  Slack  ·  CLI              │
+              └────────────────────────┬────────────────────────┘
+                                       │ HTTP :8001
+              ┌────────────────────────▼────────────────────────┐
+   AGENTS     │   ixora-dash-api                                │
+              │   Leader  ·  Analyst  ·  Engineer  (Agno team)  │
+              └──┬───────────────────┬─────────────────┬────────┘
+                 │                   │                 │
+                 │ sessions          │ reads           │ writes
+                 │ knowledge         │ (both agents)   │ (Engineer only —
+                 │ traces            │                 │  materialize_dash_artifact)
+                 │                   │                 │
+              ┌──▼─────────────┐  ┌──▼─────────────┐   │
+   STORAGE    │ ixora-dash-db  │  │ ixora-dash-mcp │   │
+              │ Postgres +     │  │ IBM i MCP      │   │
+              │ pgvector       │  │ server         │   │
+              └────────────────┘  └────────┬───────┘   │
+                                           │           │
+                                           ▼           ▼
+                                       ┌──────────────────────┐
+                                       │  IBM i (Db2 for i)   │
+                                       │  DASHDATA · DASHWORK │
+                                       └──────────────────────┘
 ```
 
 Three Docker services:
