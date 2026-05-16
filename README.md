@@ -381,7 +381,30 @@ tools:
       readOnly: true
 ```
 
-`YAML_AUTO_RELOAD=true` is set on the MCP container, so the tool registers within seconds — no restart needed.
+`YAML_AUTO_RELOAD=true` is set on the MCP container, so the **MCP-server side** registers the new tool within seconds — no restart needed.
+
+To make the tool available to a Python agent under a toolset name (e.g. `ibmi_tools("dash_metrics")`), regenerate the toolset manifest:
+
+```sh
+docker exec ixora-dash-api python parse_mcp_tools.py
+# Validates every tools/*.yaml against tools/sql-tools-config.schema.json
+# (vendored from ibm/ibmi-mcp-server upstream) and writes tools/toolsets.json.
+```
+
+Then either restart `dash-api` or wait for the next process restart — the toolset manifest is loaded at import time.
+
+Wire the new tool into an agent by editing `dash/ibmi/tools.py`:
+
+```python
+# Add to an existing toolset list:
+ibmi_tools(["dash_metrics", "dashwork_discovery", "my_new_set"], ...)
+
+# Or include a single tool by name:
+ibmi_tools("dash_metrics", include_tools=["expansion_revenue"], ...)
+
+# Gate it behind user confirmation if it mutates state:
+ibmi_tools("dash_metrics", requires_confirmation_tools=["expansion_revenue"], ...)
+```
 
 ---
 
@@ -409,13 +432,17 @@ docker exec ixora-dash-api python scripts/ibmi_provision.py --teardown   # DLTUS
 |---|---|
 | `dash/team.py` | Team composition (Leader + Analyst + Engineer, coordinate mode) |
 | `dash/agents/{analyst,engineer}.py` | Agent definitions |
-| `dash/ibmi/tools.py` | Per-agent tool builders (MCP for reads, materialize for writes) |
+| `dash/ibmi/tools.py` | Per-agent tool builders — `ibmi_tools(toolset_name, …)` |
+| `dash/ibmi/_toolsets.py` | Loader for `tools/toolsets.json` — `get_toolset()`, `get_toolsets()` |
 | `dash/ibmi/session.py` | mapepire connection helpers + `assert_dash_write` |
-| `dash/ibmi/materialize.py` | The Engineer's only write tool |
+| `dash/ibmi/materialize.py` | The Engineer's only write tool (carries `requires_confirmation=True`) |
 | `dash/instructions.py` | Per-role system prompts |
 | `dash/settings.py` | `default_model()` factory + Knowledge/Learning wiring |
-| `tools/dash.yaml` | 5 curated read tools over DASHDATA |
-| `tools/dashwork.yaml` | Discovery tools over DASHWORK |
+| `tools/dash.yaml` | 5 curated read tools over DASHDATA + `dash_metrics` toolset |
+| `tools/dashwork.yaml` | Discovery tools over DASHWORK + `dashwork_discovery` toolset |
+| `tools/toolsets.json` | Generated — regenerate via `python parse_mcp_tools.py` |
+| `tools/sql-tools-config.schema.json` | Vendored from `ibm/ibmi-mcp-server` — validates the YAML |
+| `parse_mcp_tools.py` | YAML→JSON compiler (validates schema, builds toolsets.json) |
 | `scripts/ibmi_provision.py` | One-time IBM i bootstrap (libs + profiles) |
 | `scripts/load_ibmi_data.py` | Seed DASHDATA with synthetic SaaS data |
 | `knowledge/` | Curated table metadata, validated queries, business rules |

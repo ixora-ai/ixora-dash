@@ -22,53 +22,101 @@ from agno.knowledge import Knowledge
 from agno.tools.mcp import MCPTools
 from agno.tools.reasoning import ReasoningTools
 
+from dash.ibmi._toolsets import get_toolset, get_toolsets
 from dash.ibmi.materialize import materialize_dash_artifact
 from dash.tools.save_query import create_save_validated_query_tool
 from dash.tools.update_knowledge import create_update_knowledge_tool
 
 DEFAULT_MCP_URL = "http://ibmi-mcp-server:3010/mcp"
 
+# Default tools the MCP server registers when IBMI_ENABLE_DEFAULT_TOOLS=true.
+# These aren't declared in any YAML, so they don't appear in toolsets.json —
+# pass them through ``include_tools=`` to make them available to an agent.
+DEFAULT_MCP_TOOLS = [
+    "execute_sql",
+    "describe_sql_object",
+    "list_schemas",
+    "list_tables_in_schema",
+    "get_table_columns",
+    "get_related_objects",
+    "validate_query",
+]
+
 
 def ibmi_tools(
+    toolset: str | list[str] | None = None,
     *,
     include_tools: list[str] | None = None,
     requires_confirmation_tools: list[str] | None = None,
     timeout_seconds: int = 60,
 ) -> MCPTools:
-    """Connect to the IBM i MCP server.
+    """Connect to the IBM i MCP server with a curated tool surface.
+
+    Mirrors the pattern in ``ixora-template/agents/utils/toolsets.py:50``:
+
+    - ``toolset`` (positional) — a toolset name from ``tools/toolsets.json``,
+      or a list of them. Toolset definitions live in the ``toolsets:`` block
+      of each ``tools/*.yaml`` file and get compiled to ``tools/toolsets.json``
+      by ``python parse_mcp_tools.py``.
+    - ``include_tools`` — extra tool names to add alongside the toolset
+      (typically MCP-server built-ins like ``execute_sql`` that aren't
+      declared in any YAML).
+    - ``requires_confirmation_tools`` — names that should pause for user
+      confirmation before execution (see ``build_engineer_tools``).
+
+    Examples::
+
+        ibmi_tools("dash_metrics")
+        ibmi_tools(["dash_metrics", "dashwork_discovery"],
+                   include_tools=DEFAULT_MCP_TOOLS,
+                   requires_confirmation_tools=["execute_sql"])
+
+    When neither ``toolset`` nor ``include_tools`` is set, the agent gets
+    every tool the MCP server exposes — useful for exploratory work, not
+    recommended for production agents.
 
     Returns an ``MCPTools`` toolkit bound to ``MCP_URL`` (default points at
     the in-compose ``ibmi-mcp-server`` service). Agno's AgentOS manages the
-    lifecycle — the toolkit is initialized and disposed alongside the agent
-    that owns it.
-
-    The MCP server itself decides which tools are exposed (see
-    ``tools/dash.yaml``, ``tools/dashwork.yaml`` and
-    ``IBMI_ENABLE_DEFAULT_TOOLS``). Pass ``include_tools`` to narrow the
-    surface to a curated subset, and ``requires_confirmation_tools`` to gate
-    specific tools behind a user prompt (see ixora-template's
-    agents/utils/toolsets.py for the pattern this mirrors).
+    toolkit lifecycle alongside the agent.
     """
-    return MCPTools(
-        url=getenv("MCP_URL", DEFAULT_MCP_URL),
-        transport="streamable-http",
-        timeout_seconds=timeout_seconds,
-        include_tools=include_tools,
-        requires_confirmation_tools=requires_confirmation_tools or [],
-    )
+    tool_names: list[str] = []
+    if toolset is not None:
+        if isinstance(toolset, str):
+            tool_names.extend(get_toolset(toolset))
+        else:
+            tool_names.extend(get_toolsets(*toolset))
+    if include_tools:
+        tool_names.extend(include_tools)
+
+    kwargs: dict = {
+        "url": getenv("MCP_URL", DEFAULT_MCP_URL),
+        "transport": "streamable-http",
+        "timeout_seconds": timeout_seconds,
+        "requires_confirmation_tools": requires_confirmation_tools or [],
+    }
+    if tool_names:
+        # Deduplicate while preserving order (toolsets may overlap with
+        # include_tools, and Agno warns on duplicates).
+        seen: set[str] = set()
+        deduped = [t for t in tool_names if not (t in seen or seen.add(t))]
+        kwargs["include_tools"] = deduped
+    return MCPTools(**kwargs)
 
 
 def build_analyst_tools(knowledge: Knowledge) -> list:
     """Tools for the Analyst — IBM i reads + knowledge save + reasoning.
 
-    The Analyst sees both DASHDATA (source) and DASHWORK (Engineer-
-    materialized) via the MCP toolset. Writes are impossible at the OS
-    + driver level (DASHMCP profile + JDBC ``access=read only``), so no
-    confirmation is required on Analyst's read path — it would only add
-    friction without changing safety.
+    The Analyst gets the full curated metric tools (``dash_metrics``) plus
+    the DASHWORK discovery tools (``dashwork_discovery``) plus the MCP
+    server's built-in schema/SQL tools. Writes are impossible on this path
+    (DASHMCP profile + JDBC ``access=read only``), so no confirmation gate
+    is needed — it would only add friction.
     """
     return [
-        ibmi_tools(),
+        ibmi_tools(
+            ["dash_metrics", "dashwork_discovery"],
+            include_tools=DEFAULT_MCP_TOOLS,
+        ),
         create_save_validated_query_tool(knowledge),
         ReasoningTools(),
     ]
@@ -91,7 +139,11 @@ def build_engineer_tools(knowledge: Knowledge) -> list:
        the statement.
     """
     return [
-        ibmi_tools(requires_confirmation_tools=["execute_sql"]),
+        ibmi_tools(
+            ["dash_metrics", "dashwork_discovery"],
+            include_tools=DEFAULT_MCP_TOOLS,
+            requires_confirmation_tools=["execute_sql"],
+        ),
         materialize_dash_artifact,
         create_update_knowledge_tool(knowledge),
         ReasoningTools(),

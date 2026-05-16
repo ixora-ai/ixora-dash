@@ -15,7 +15,7 @@ sources:
     host: ${DB2I_HOST}
     user: ${DB2I_USER}
     password: ${DB2I_PASS}
-    port: ${DB2I_PORT}
+    port: 8076   # mapepire default; override the MCP container's DB2I_PORT if your daemon listens elsewhere
     ignore-unauthorized: true
 
 tools:
