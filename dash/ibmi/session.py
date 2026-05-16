@@ -23,8 +23,9 @@ import os
 import re
 from functools import lru_cache
 
-from mapepire_python.models.base import DaemonServer
-from mapepire_python.pool import Pool, PoolOptions
+from mapepire_python import DaemonServer
+from mapepire_python.pool import Pool
+from mapepire_python.pool.pool_client import PoolOptions
 
 # ---------------------------------------------------------------------------
 # Library configuration (read at import time, like SQLAlchemy URL config)

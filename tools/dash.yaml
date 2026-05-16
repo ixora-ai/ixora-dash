@@ -13,7 +13,7 @@ sources:
     host: ${DB2I_HOST}
     user: ${DB2I_USER}
     password: ${DB2I_PASS}
-    port: ${DB2I_PORT:-8076}
+    port: ${DB2I_PORT}
     ignore-unauthorized: true
 
 tools:
@@ -22,17 +22,17 @@ tools:
     source: ibmi-dashdata
     description: |
       Monthly recurring revenue (MRR) summed by period for active
-      subscriptions whose START_DATE falls in the given year range.
+      subscriptions whose STARTED_AT falls in the given year range.
       Returns one row per YYYYMM period with total MRR. Use this for
       "what is our MRR trend?" or "MRR by month last year" questions.
     statement: |
-      SELECT (YEAR(START_DATE) * 100) + MONTH(START_DATE) AS PERIOD,
+      SELECT (YEAR(STARTED_AT) * 100) + MONTH(STARTED_AT) AS PERIOD,
              SUM(MRR)                                     AS TOTAL_MRR,
              COUNT(*)                                     AS ACTIVE_SUBS
       FROM DASHDATA.SUBSCRIPTIONS
-      WHERE YEAR(START_DATE) BETWEEN :year_from AND :year_to
+      WHERE YEAR(STARTED_AT) BETWEEN :year_from AND :year_to
         AND STATUS = 'active'
-      GROUP BY (YEAR(START_DATE) * 100) + MONTH(START_DATE)
+      GROUP BY (YEAR(STARTED_AT) * 100) + MONTH(STARTED_AT)
       ORDER BY PERIOD
     parameters:
       - name: year_from
@@ -69,7 +69,7 @@ tools:
       WITH COHORT AS (
         SELECT DISTINCT CUSTOMER_ID
         FROM DASHDATA.SUBSCRIPTIONS
-        WHERE (YEAR(START_DATE) * 100) + MONTH(START_DATE) = :cohort_year_month
+        WHERE (YEAR(STARTED_AT) * 100) + MONTH(STARTED_AT) = :cohort_year_month
       ),
       CHURNED AS (
         SELECT DISTINCT S.CUSTOMER_ID
