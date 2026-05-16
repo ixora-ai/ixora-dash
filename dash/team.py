@@ -15,7 +15,7 @@ from agno.team import Team, TeamMode
 from dash.agents.analyst import analyst
 from dash.agents.engineer import engineer
 from dash.instructions import build_leader_instructions
-from dash.settings import MODEL, SLACK_TOKEN, agent_db, dash_learning
+from dash.settings import SLACK_TOKEN, agent_db, dash_learning, default_model
 
 # ---------------------------------------------------------------------------
 # Team Leader Tools (Slack — leader-only)
@@ -43,7 +43,7 @@ dash = Team(
     id="dash",
     name="Dash",
     mode=TeamMode.coordinate,
-    model=MODEL,
+    model=default_model(),
     members=[analyst, engineer],
     db=agent_db,
     instructions=build_leader_instructions(),

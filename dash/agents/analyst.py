@@ -10,7 +10,7 @@ and provides insights rather than raw results.
 from agno.agent import Agent
 
 from dash.instructions import build_analyst_instructions
-from dash.settings import MODEL, agent_db, dash_knowledge, dash_learning
+from dash.settings import agent_db, dash_knowledge, dash_learning, default_model
 from dash.tools.build import build_analyst_tools
 
 # ---------------------------------------------------------------------------
@@ -20,7 +20,7 @@ analyst = Agent(
     id="analyst",
     name="Analyst",
     role="SQL generation, execution, schema introspection, data quality handling",
-    model=MODEL,
+    model=default_model(),
     db=agent_db,
     instructions=build_analyst_instructions(),
     knowledge=dash_knowledge,

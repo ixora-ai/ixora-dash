@@ -10,7 +10,7 @@ that builds and maintains what the Analyst queries against.
 from agno.agent import Agent
 
 from dash.instructions import build_engineer_instructions
-from dash.settings import MODEL, agent_db, dash_knowledge, dash_learning
+from dash.settings import agent_db, dash_knowledge, dash_learning, default_model
 from dash.tools.build import build_engineer_tools
 
 # ---------------------------------------------------------------------------
@@ -20,7 +20,7 @@ engineer = Agent(
     id="engineer",
     name="Engineer",
     role="Schema migrations, views, pipelines, data loading, knowledge management",
-    model=MODEL,
+    model=default_model(),
     db=agent_db,
     instructions=build_engineer_instructions(),
     knowledge=dash_knowledge,
