@@ -1,197 +1,196 @@
 -- =============================================================================
 -- Common SaaS Metrics Queries
--- Validated patterns for Acme Analytics dataset
+-- Validated patterns for Acme Analytics dataset (Db2 for i / IBM i dialect)
 -- =============================================================================
 
 -- <query current_mrr>
 -- <description>Current total MRR from active subscriptions</description>
 -- <query>
 SELECT
-    SUM(mrr) AS total_mrr,
-    COUNT(*) AS active_subscriptions
-FROM subscriptions
-WHERE status = 'active';
+    SUM(MRR) AS TOTAL_MRR,
+    COUNT(*) AS ACTIVE_SUBSCRIPTIONS
+FROM DASHDATA.SUBSCRIPTIONS
+WHERE STATUS = 'active';
 -- </query>
 
 -- <query mrr_by_plan>
 -- <description>MRR breakdown by plan tier</description>
 -- <query>
 SELECT
-    plan,
-    COUNT(*) AS subscriptions,
-    SUM(mrr) AS plan_mrr,
-    ROUND(AVG(mrr), 2) AS avg_mrr,
-    ROUND(100.0 * SUM(mrr) / (SELECT SUM(mrr) FROM subscriptions WHERE status = 'active'), 1) AS pct_of_total
-FROM subscriptions
-WHERE status = 'active'
-GROUP BY plan
-ORDER BY plan_mrr DESC;
+    PLAN,
+    COUNT(*) AS SUBSCRIPTIONS,
+    SUM(MRR) AS PLAN_MRR,
+    ROUND(AVG(MRR), 2) AS AVG_MRR,
+    ROUND(100.0 * SUM(MRR) / (SELECT SUM(MRR) FROM DASHDATA.SUBSCRIPTIONS WHERE STATUS = 'active'), 1) AS PCT_OF_TOTAL
+FROM DASHDATA.SUBSCRIPTIONS
+WHERE STATUS = 'active'
+GROUP BY PLAN
+ORDER BY PLAN_MRR DESC;
 -- </query>
 
 -- <query monthly_mrr_trend>
--- <description>Monthly MRR trend over time — uses started_at for new MRR and ended_at for lost MRR</description>
+-- <description>Monthly MRR trend over time — buckets active subscriptions by first-of-month</description>
 -- <query>
-WITH months AS (
-    SELECT generate_series(
-        (SELECT DATE_TRUNC('month', MIN(started_at))::date FROM subscriptions),
-        CURRENT_DATE,
-        '1 month'::interval
-    )::date AS month_start
+WITH MONTHS AS (
+    SELECT DISTINCT
+        (DATE(STARTED_AT) - (DAY(DATE(STARTED_AT)) - 1) DAYS) AS MONTH_START
+    FROM DASHDATA.SUBSCRIPTIONS
 ),
-active_at_month AS (
+ACTIVE_AT_MONTH AS (
     SELECT
-        m.month_start,
-        SUM(s.mrr) AS mrr
-    FROM months m
-    JOIN subscriptions s ON s.started_at::date <= m.month_start
-        AND (s.ended_at IS NULL OR s.ended_at::date > m.month_start)
-    GROUP BY m.month_start
+        M.MONTH_START,
+        SUM(S.MRR) AS MRR
+    FROM MONTHS M
+    JOIN DASHDATA.SUBSCRIPTIONS S
+        ON DATE(S.STARTED_AT) <= M.MONTH_START
+       AND (S.ENDED_AT IS NULL OR DATE(S.ENDED_AT) > M.MONTH_START)
+    GROUP BY M.MONTH_START
 )
-SELECT month_start, mrr
-FROM active_at_month
-ORDER BY month_start;
+SELECT MONTH_START, MRR
+FROM ACTIVE_AT_MONTH
+ORDER BY MONTH_START;
 -- </query>
 
 -- <query churn_rate_by_plan>
 -- <description>Lifetime churn rate by plan — cancelled subscriptions / total subscriptions</description>
 -- <query>
 SELECT
-    plan,
-    COUNT(*) FILTER (WHERE status = 'cancelled') AS churned,
-    COUNT(*) AS total,
-    ROUND(100.0 * COUNT(*) FILTER (WHERE status = 'cancelled') / NULLIF(COUNT(*), 0), 1) AS churn_rate_pct
-FROM subscriptions
-GROUP BY plan
-ORDER BY churn_rate_pct DESC;
+    PLAN,
+    SUM(CASE WHEN STATUS = 'cancelled' THEN 1 ELSE 0 END) AS CHURNED,
+    COUNT(*) AS TOTAL,
+    ROUND(100.0 * SUM(CASE WHEN STATUS = 'cancelled' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1) AS CHURN_RATE_PCT
+FROM DASHDATA.SUBSCRIPTIONS
+GROUP BY PLAN
+ORDER BY CHURN_RATE_PCT DESC;
 -- </query>
 
 -- <query cohort_retention>
 -- <description>Cohort retention — customers grouped by signup month, tracked N months later</description>
 -- <query>
-WITH cohorts AS (
+WITH COHORTS AS (
     SELECT
-        id AS customer_id,
-        DATE_TRUNC('month', signup_date)::date AS cohort_month
-    FROM customers
+        ID AS CUSTOMER_ID,
+        (SIGNUP_DATE - (DAY(SIGNUP_DATE) - 1) DAYS) AS COHORT_MONTH
+    FROM DASHDATA.CUSTOMERS
 ),
-retention AS (
+RETENTION AS (
     SELECT
-        c.cohort_month,
-        COUNT(DISTINCT c.customer_id) AS cohort_size,
-        COUNT(DISTINCT CASE WHEN cu.status = 'active' THEN c.customer_id END) AS still_active
-    FROM cohorts c
-    JOIN customers cu ON cu.id = c.customer_id
-    GROUP BY c.cohort_month
+        C.COHORT_MONTH,
+        COUNT(DISTINCT C.CUSTOMER_ID) AS COHORT_SIZE,
+        COUNT(DISTINCT CASE WHEN CU.STATUS = 'active' THEN C.CUSTOMER_ID END) AS STILL_ACTIVE
+    FROM COHORTS C
+    JOIN DASHDATA.CUSTOMERS CU ON CU.ID = C.CUSTOMER_ID
+    GROUP BY C.COHORT_MONTH
 )
 SELECT
-    cohort_month,
-    cohort_size,
-    still_active,
-    ROUND(100.0 * still_active / NULLIF(cohort_size, 0), 1) AS retention_pct
-FROM retention
-ORDER BY cohort_month;
+    COHORT_MONTH,
+    COHORT_SIZE,
+    STILL_ACTIVE,
+    ROUND(100.0 * STILL_ACTIVE / NULLIF(COHORT_SIZE, 0), 1) AS RETENTION_PCT
+FROM RETENTION
+ORDER BY COHORT_MONTH;
 -- </query>
 
 -- <query revenue_by_source>
 -- <description>Revenue contribution by acquisition source</description>
 -- <query>
 SELECT
-    c.source,
-    COUNT(DISTINCT c.id) AS customers,
-    SUM(s.mrr) AS total_mrr,
-    ROUND(AVG(s.mrr), 2) AS avg_mrr
-FROM customers c
-JOIN subscriptions s ON s.customer_id = c.id AND s.status = 'active'
-GROUP BY c.source
-ORDER BY total_mrr DESC;
+    C.SOURCE,
+    COUNT(DISTINCT C.ID) AS CUSTOMERS,
+    SUM(S.MRR) AS TOTAL_MRR,
+    ROUND(AVG(S.MRR), 2) AS AVG_MRR
+FROM DASHDATA.CUSTOMERS C
+JOIN DASHDATA.SUBSCRIPTIONS S ON S.CUSTOMER_ID = C.ID AND S.STATUS = 'active'
+GROUP BY C.SOURCE
+ORDER BY TOTAL_MRR DESC;
 -- </query>
 
 -- <query at_risk_customers>
 -- <description>Customers at risk of churning — low usage + support tickets + failed payments</description>
 -- <query>
-WITH usage_avg AS (
+WITH USAGE_AVG AS (
     SELECT
-        customer_id,
-        AVG(api_calls) AS avg_api_calls,
-        AVG(active_users) AS avg_active_users
-    FROM usage_metrics
-    WHERE metric_date >= CURRENT_DATE - INTERVAL '30 days'
-    GROUP BY customer_id
+        CUSTOMER_ID,
+        AVG(API_CALLS) AS AVG_API_CALLS,
+        AVG(ACTIVE_USERS) AS AVG_ACTIVE_USERS
+    FROM DASHDATA.USAGE_METRICS
+    WHERE METRIC_DATE >= CURRENT_DATE - 30 DAYS
+    GROUP BY CUSTOMER_ID
 ),
-recent_tickets AS (
+RECENT_TICKETS AS (
     SELECT
-        customer_id,
-        COUNT(*) AS ticket_count
-    FROM support_tickets
-    WHERE created_at >= CURRENT_DATE - INTERVAL '30 days'
-    GROUP BY customer_id
+        CUSTOMER_ID,
+        COUNT(*) AS TICKET_COUNT
+    FROM DASHDATA.SUPPORT_TICKETS
+    WHERE CREATED_AT >= CURRENT_DATE - 30 DAYS
+    GROUP BY CUSTOMER_ID
 ),
-failed_payments AS (
+FAILED_PAYMENTS AS (
     SELECT
-        customer_id,
-        COUNT(*) AS failed_count
-    FROM invoices
-    WHERE status = 'failed' AND issued_at >= CURRENT_DATE - INTERVAL '90 days'
-    GROUP BY customer_id
+        CUSTOMER_ID,
+        COUNT(*) AS FAILED_COUNT
+    FROM DASHDATA.INVOICES
+    WHERE STATUS = 'failed' AND ISSUED_AT >= CURRENT_DATE - 90 DAYS
+    GROUP BY CUSTOMER_ID
 )
 SELECT
-    c.company_name,
-    s.plan,
-    s.mrr,
-    COALESCE(u.avg_api_calls, 0) AS avg_api_calls,
-    COALESCE(t.ticket_count, 0) AS recent_tickets,
-    COALESCE(f.failed_count, 0) AS failed_payments
-FROM customers c
-JOIN subscriptions s ON s.customer_id = c.id AND s.status = 'active'
-LEFT JOIN usage_avg u ON u.customer_id = c.id
-LEFT JOIN recent_tickets t ON t.customer_id = c.id
-LEFT JOIN failed_payments f ON f.customer_id = c.id
-WHERE COALESCE(u.avg_api_calls, 0) < 100
-   OR COALESCE(t.ticket_count, 0) >= 3
-   OR COALESCE(f.failed_count, 0) >= 1
-ORDER BY s.mrr DESC
-LIMIT 20;
+    C.COMPANY_NAME,
+    S.PLAN,
+    S.MRR,
+    COALESCE(U.AVG_API_CALLS, 0) AS AVG_API_CALLS,
+    COALESCE(T.TICKET_COUNT, 0) AS RECENT_TICKETS,
+    COALESCE(F.FAILED_COUNT, 0) AS FAILED_PAYMENTS
+FROM DASHDATA.CUSTOMERS C
+JOIN DASHDATA.SUBSCRIPTIONS S ON S.CUSTOMER_ID = C.ID AND S.STATUS = 'active'
+LEFT JOIN USAGE_AVG U ON U.CUSTOMER_ID = C.ID
+LEFT JOIN RECENT_TICKETS T ON T.CUSTOMER_ID = C.ID
+LEFT JOIN FAILED_PAYMENTS F ON F.CUSTOMER_ID = C.ID
+WHERE COALESCE(U.AVG_API_CALLS, 0) < 100
+   OR COALESCE(T.TICKET_COUNT, 0) >= 3
+   OR COALESCE(F.FAILED_COUNT, 0) >= 1
+ORDER BY S.MRR DESC
+FETCH FIRST 20 ROWS ONLY;
 -- </query>
 
 -- <query net_revenue_retention>
 -- <description>Net revenue retention — expansion vs contraction vs churn</description>
 -- <query>
 SELECT
-    DATE_TRUNC('month', changed_at)::date AS month,
-    SUM(CASE WHEN change_type = 'upgrade' THEN new_mrr - previous_mrr ELSE 0 END) AS expansion,
-    SUM(CASE WHEN change_type = 'downgrade' THEN new_mrr - previous_mrr ELSE 0 END) AS contraction,
-    SUM(CASE WHEN change_type = 'cancellation' THEN -previous_mrr ELSE 0 END) AS churn,
-    SUM(new_mrr - previous_mrr) AS net_change
-FROM plan_changes
-GROUP BY DATE_TRUNC('month', changed_at)
-ORDER BY month;
+    (DATE(CHANGED_AT) - (DAY(DATE(CHANGED_AT)) - 1) DAYS) AS MONTH,
+    SUM(CASE WHEN CHANGE_TYPE = 'upgrade' THEN NEW_MRR - PREVIOUS_MRR ELSE 0 END) AS EXPANSION,
+    SUM(CASE WHEN CHANGE_TYPE = 'downgrade' THEN NEW_MRR - PREVIOUS_MRR ELSE 0 END) AS CONTRACTION,
+    SUM(CASE WHEN CHANGE_TYPE = 'cancellation' THEN -PREVIOUS_MRR ELSE 0 END) AS CHURN,
+    SUM(NEW_MRR - PREVIOUS_MRR) AS NET_CHANGE
+FROM DASHDATA.PLAN_CHANGES
+GROUP BY (DATE(CHANGED_AT) - (DAY(DATE(CHANGED_AT)) - 1) DAYS)
+ORDER BY MONTH;
 -- </query>
 
 -- <query cancellation_reasons>
 -- <description>Top cancellation reasons with MRR impact</description>
 -- <query>
 SELECT
-    cancellation_reason,
-    COUNT(*) AS cancellations,
-    SUM(mrr) AS lost_mrr,
-    ROUND(AVG(mrr), 2) AS avg_lost_mrr
-FROM subscriptions
-WHERE status = 'cancelled' AND cancellation_reason IS NOT NULL
-GROUP BY cancellation_reason
-ORDER BY lost_mrr DESC;
+    CANCELLATION_REASON,
+    COUNT(*) AS CANCELLATIONS,
+    SUM(MRR) AS LOST_MRR,
+    ROUND(AVG(MRR), 2) AS AVG_LOST_MRR
+FROM DASHDATA.SUBSCRIPTIONS
+WHERE STATUS = 'cancelled' AND CANCELLATION_REASON IS NOT NULL
+GROUP BY CANCELLATION_REASON
+ORDER BY LOST_MRR DESC;
 -- </query>
 
 -- <query support_quality>
--- <description>Support metrics — resolution time and satisfaction by category</description>
+-- <description>Support metrics — resolution time (days) and satisfaction by category</description>
 -- <query>
 SELECT
-    category,
-    COUNT(*) AS tickets,
-    ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 86400), 1) AS avg_resolution_days,
-    ROUND(AVG(satisfaction_score), 2) AS avg_satisfaction,
-    COUNT(*) FILTER (WHERE satisfaction_score IS NOT NULL) AS rated_tickets
-FROM support_tickets
-WHERE resolved_at IS NOT NULL
-GROUP BY category
-ORDER BY avg_resolution_days DESC;
+    CATEGORY,
+    COUNT(*) AS TICKETS,
+    ROUND(AVG(DECIMAL(DAYS(RESOLVED_AT) - DAYS(CREATED_AT), 10, 2)), 1) AS AVG_RESOLUTION_DAYS,
+    ROUND(AVG(SATISFACTION_SCORE), 2) AS AVG_SATISFACTION,
+    SUM(CASE WHEN SATISFACTION_SCORE IS NOT NULL THEN 1 ELSE 0 END) AS RATED_TICKETS
+FROM DASHDATA.SUPPORT_TICKETS
+WHERE RESOLVED_AT IS NOT NULL
+GROUP BY CATEGORY
+ORDER BY AVG_RESOLUTION_DAYS DESC;
 -- </query>
