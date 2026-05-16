@@ -1,378 +1,284 @@
-# Dash
+# ixora-dash
 
-A **self-learning data agent** built with systems engineering principles. It grounds answers in 6 layers of context and improves with every query.
+A **self-learning data agent** for IBM i — ported from [`agno-dev/dash`](https://github.com/agno-agi/dash) onto Db2 for i. Two specialists (Analyst + Engineer) coordinated by a Leader answer business questions over your IBM i data and materialize reusable views/summary tables back to the system.
 
-Chat with Dash via Slack, the terminal, or the [AgentOS](https://os.agno.com?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=agentos) web UI.
+- **Reads** flow through the [IBM i MCP server](https://github.com/IBM/ibmi-mcp-server) as a read-only profile (`DASHMCP`).
+- **Writes** go directly via `mapepire-python` as a scoped profile (`DASHENG`) that owns one library (`DASHWORK`) and has *USE-only on the source library (`DASHDATA`).
+- Postgres + pgvector is kept solely for AgentOS plumbing (sessions, traces, knowledge embeddings, learning). **No business data lives in Postgres.**
 
-## Quick Start
+Built on [Agno](https://docs.agno.com). Chat via the [AgentOS](https://os.agno.com) web UI, the terminal, or Slack.
+
+---
+
+## Quickstart
+
+You need:
+
+- An **IBM i system** reachable from your machine with the [mapepire daemon](https://mapepire-ibmi.github.io/) running on port 8076.
+- An IBM i profile with `*SECADM` + `*ALLOBJ` for one-time provisioning (e.g. `QSECOFR` or your `*SECOFR` profile).
+- **Docker** (or Podman) and **Docker Compose**.
+- **Python 3.12+** with `uv` (for the provisioning + data-loader scripts that run host-side).
+- An **Anthropic** or **OpenAI** API key.
+
+Five commands from a fresh clone to a healthy AgentOS:
 
 ```sh
-# Clone the repo
-git clone https://github.com/agno-agi/dash.git && cd dash
-
+# 1. Configure
 cp example.env .env
-# Edit .env and add your OPENAI_API_KEY
+# Edit .env — fill in DB2I_HOST, the IBM i admin creds, DASHENG/DASHMCP
+# passwords, and your model API key.
 
-# Start the system
-docker compose up -d --build
+# 2. Provision IBM i (one-time, run from your machine)
+uv venv && . .venv/bin/activate
+uv pip install mapepire-python
+python scripts/ibmi_provision.py
 
-# Generate sample data and load knowledge
-docker exec -it dash-api python scripts/generate_data.py
-docker exec -it dash-api python scripts/load_knowledge.py
+# 3. Load sample data into DASHDATA
+python scripts/load_ibmi_data.py --drop
+
+# 4. Start the stack
+docker compose up -d
+
+# 5. Seed the knowledge base
+docker exec ixora-dash-api python scripts/load_knowledge.py
 ```
 
-Confirm Dash is running at [http://localhost:8000/docs](http://localhost:8000/docs).
-
-### Connect to the Web UI
-
-1. Open [os.agno.com](https://os.agno.com?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=agentos) and login
-2. Add OS → Local → `http://localhost:8000`
-3. Click "Connect"
-
-**Try it** (SaaS metrics dataset):
-
-- What's our current MRR?
-- Which plan has the highest churn rate?
-- Show me revenue trends by plan over the last 6 months
-- Which customers are at risk of churning?
-
-## Deploy to Railway
-
-Railway deployment uses `.env.production` to keep production credentials separate from local dev.
+AgentOS is now live at **http://localhost:8001**. Connect from [os.agno.com](https://os.agno.com), or chat from the CLI:
 
 ```sh
-cp example.env .env.production
-# Edit .env.production — set OPENAI_API_KEY
+docker exec -it ixora-dash-api python -m dash
 ```
 
-### Step 1: Deploy infrastructure
+---
 
-This creates the Railway project, database, and app service. The app will crash-loop until the JWT key is added in the next step — that's expected.
+## What the stack looks like
+
+```
+┌──────────────────────────┐
+│   AgentOS web UI         │   ──> http://localhost:8001
+│   (os.agno.com)          │
+└────────────┬─────────────┘
+             │
+┌────────────┴─────────────┐
+│ ixora-dash-api           │   Leader + Analyst + Engineer (Agno team)
+│ FastAPI / AgentOS        │
+└──┬──────────────────┬────┘
+   │ pgvector         │ MCP reads          ┌──────────────────────────┐
+   │ sessions/traces  │ run-sql-query etc. │ IBM i (Db2 for i)        │
+   │                  ▼                    │                          │
+   │     ┌──────────────────────┐          │  DASHDATA  (source)      │
+   │     │ ixora-dash-mcp       │ ───────► │   *USE for DASHENG       │
+   │     │ DASHMCP profile      │          │   *USE for DASHMCP       │
+   │     │ access=read only     │          │                          │
+   │     └──────────────────────┘          │  DASHWORK  (engineer)    │
+   │                                       │   owned by DASHENG       │
+   │ mapepire writes                       │   *USE for DASHMCP       │
+   │ materialize_dash_artifact only        │                          │
+   └─────────────────────────────────────► │                          │
+                                           └──────────────────────────┘
+┌──────────────────────────┐
+│ ixora-dash-db            │   Postgres + pgvector — AgentOS infra only.
+│ agnohq/pgvector:18       │   Sessions, traces, knowledge, learning.
+└──────────────────────────┘
+```
+
+Three Docker services:
+
+| Service | Image | Host port | Internal port |
+|---|---|---|---|
+| `ixora-dash-api` | locally built | `8001` | `8000` |
+| `ixora-dash-db` | `agnohq/pgvector:18` | `5433` | `5432` |
+| `ixora-dash-mcp` | `ghcr.io/ibm/ibmi-mcp-server:v0.5.1` | none (network-only) | `3010` |
+
+The MCP server is deliberately **not** exposed to the host — only `dash-api` can reach it on the compose network.
+
+---
+
+## Architecture: read vs write split
+
+Identical pattern to the original `dash`, except every layer is IBM i instead of Postgres schemas:
+
+| Path | Identity | Library access | Enforced by |
+|---|---|---|---|
+| Analyst reads | `DASHMCP` (via MCP server) | `*USE` on DASHDATA + DASHWORK | JDBC `access=read only` **plus** IBM i object authority |
+| Engineer reads | `DASHMCP` (via MCP server) | same as Analyst | same as Analyst |
+| Engineer writes | `DASHENG` (via mapepire) | owns DASHWORK; `*USE` on DASHDATA | IBM i object authority **plus** the `assert_dash_write` Python guard |
+
+Three guarantees stack:
+
+1. **`DASHENG` cannot write to DASHDATA.** OS authority refuses it.
+2. **`DASHMCP` cannot write anywhere.** OS authority + driver-level `access=read only`.
+3. **`materialize_dash_artifact` rejects malformed statements** before mapepire sees them: must be a write verb, must qualify `DASHWORK.`, must not target `DASHDATA`.
+
+The Engineer's one and only write surface is `materialize_dash_artifact(sql)`. Reads — for both agents — go through the MCP server's `run-sql-query`, `describe-table`, `list-usable-tables`, plus a small curated set of metric-specific tools (`monthly_mrr`, `churn_by_cohort`, `top_at_risk_customers`, `ticket_satisfaction_summary`, `revenue_by_industry`).
+
+---
+
+## Configure (`.env`)
 
 ```sh
-railway login
-./scripts/railway_up.sh
+# Model — anthropic, openai, google, groq, ollama all work via Agno's get_model
+DEFAULT_MODEL_ID=anthropic:claude-sonnet-4-6
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-proj-...    # required for the pgvector embedder
+
+# IBM i
+DB2I_HOST=your-ibmi-host
+DB2I_PORT=8076
+
+# Runtime profiles (set the passwords you'll use in provisioning)
+DASH_IBMI_ENG_USER=DASHENG
+DASH_IBMI_ENG_PASS=your-eng-password
+DASH_IBMI_MCP_USER=DASHMCP
+DASH_IBMI_MCP_PASS=your-mcp-password
+
+# Provisioning admin (only used by scripts/ibmi_provision.py)
+DB2I_ADMIN_USER=QSECOFR
+DB2I_ADMIN_PASS=your-admin-password
 ```
 
-### Step 2: Get your JWT key
+See `example.env` for the full annotated set.
 
-Production requires a `JWT_VERIFICATION_KEY` from [AgentOS](https://os.agno.com?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=agentos). You need the Railway domain from step 1 to set this up.
+---
 
-1. Copy your Railway domain from the output of step 1 (e.g. `dash-production-xxxx.up.railway.app`)
-2. Open [os.agno.com](https://os.agno.com?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=agentos) and login
-3. Add OS → Live → paste your Railway URL
-4. Go to **Settings** and generate a key pair
-5. Add the public key to `.env.production` (wrap in single quotes):
+## Provision IBM i (one-time)
 
-```bash
-JWT_VERIFICATION_KEY='-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkq...
------END PUBLIC KEY-----'
-```
+`scripts/ibmi_provision.py` connects with the admin profile and creates:
 
-### Step 3: Push environment and redeploy
+- Library **`DASHDATA`** (source data; created with `CRTAUT(*USE)` so new objects inherit read-public).
+- Library **`DASHWORK`** (engineer-managed; ownership transferred to `DASHENG`).
+- Profile **`DASHENG`** with `INLMNU(*SIGNOFF)` and `LMTCPB(*YES)` — service-only, blocks interactive sign-on.
+- Profile **`DASHMCP`** with the same lockdown.
+- Library-level `*USE` grants for both profiles.
+
+All CL is dispatched through `CALL QSYS2.QCMDEXC(...)` over mapepire — no 5250 terminal needed. The script is idempotent: re-running on an already-provisioned system skips `CPF2111`/`CPF2214`/`CPF22DE`/`CPF2253`.
 
 ```sh
-./scripts/railway_env.sh
-./scripts/railway_redeploy.sh
+python scripts/ibmi_provision.py
+# Dry-run mode:
+python scripts/ibmi_provision.py --dry-run
+# Tear down (reverses provisioning):
+python scripts/ibmi_provision.py --teardown
 ```
 
-`railway_env.sh` reads `.env.production` and sets each variable on the Railway service. Safe to run repeatedly. Handles multiline values (PEM keys) correctly.
+---
 
-### Production operations
+## Load sample data
 
-Database scripts must run inside Railway's network (the internal hostname `pgvector.railway.internal` isn't reachable from your local machine). Use SSH to connect to the running container:
+`scripts/load_ibmi_data.py` regenerates `~31k` rows of synthetic SaaS data and bulk-inserts them into `DASHDATA` via batched mapepire INSERTs. Per-table `GRTOBJAUT` is issued after each `CREATE TABLE` so `DASHENG`/`DASHMCP` can read every newly-loaded file.
 
 ```sh
-railway ssh --service dash
-# Inside the container:
-python scripts/generate_data.py
-python scripts/load_knowledge.py
+python scripts/load_ibmi_data.py --drop      # drop tables first
+python scripts/load_ibmi_data.py --seed 99   # reproducible with a different seed
+python scripts/load_ibmi_data.py --grants-only  # re-issue authorities only
 ```
 
-Other operations run locally:
+Long SQL names (`SUBSCRIPTIONS`, `USAGE_METRICS`, `SUPPORT_TICKETS`, `PLAN_CHANGES`) are pinned to predictable IBM i system names via `FOR SYSTEM NAME` — otherwise Db2 for i auto-generates names like `SUBSC00001` that CL commands can't address reliably.
+
+---
+
+## Common operations
 
 ```sh
-railway logs --service dash
-railway open
+# Tail logs
+docker compose logs -f ixora-dash-api
+docker compose logs -f ixora-dash-mcp
+
+# Restart everything (picks up YAML changes and code edits)
+docker compose restart
+
+# Stop the stack (data persists in the pgdata volume)
+docker compose down
+
+# Stop and wipe Postgres state (knowledge, sessions, traces)
+docker compose down -v
+
+# Reload curated knowledge after editing knowledge/*
+docker exec ixora-dash-api python scripts/load_knowledge.py --recreate
+
+# Run an ad-hoc SQL check via the ibmi CLI (host-side)
+ibmi sql "SELECT COUNT(*) FROM DASHDATA.SUBSCRIPTIONS"
 ```
 
-## Why Dash Exists
+---
 
-Ask a question in English, get a correct, meaningful answer. That's the goal. But raw LLMs writing SQL hit a wall fast: schemas lack meaning, types are misleading, tribal knowledge is missing, there's no way to learn from mistakes, and results lack interpretation.
+## Add a new curated MCP tool
 
-The root cause is missing context and missing memory. Dash solves this with **six layers of grounded context**, a **self-learning loop** that improves with every query, and a focus on delivering insights you can act on.
+Drop a YAML tool definition into `tools/dash.yaml` (or `tools/dashwork.yaml`):
 
-## Architecture: Five Layers, One System
-
-Agentic software is just software with the business logic replaced by agents. Everything else is systems engineering. Dash is built across five layers that reinforce each other.
-
-```
-Agent Engineering     →  dash/team.py + dash/agents/
-Data Engineering      →  knowledge/ + Agno Learning Machine + PostgreSQL
-Security Engineering  →  AgentOS auth + RBAC + read-only SQL enforcement
-Interface Engineering →  app/main.py (FastAPI) + Slack + AgentOS
-Infrastructure        →  Dockerfile + compose.yaml + scripts/
-```
-
-### 1. Agent Engineering
-
-The agent team and execution flow. Model, instructions, tools, knowledge, and the self-learning loop.
-
-```
-AgentOS (app/main.py)  [scheduler=True, tracing=True]
- ├── FastAPI / Uvicorn
- ├── Slack Interface (optional)
- └── Dash Team (dash/team.py, coordinate mode)
-     ├─ Analyst (dash/agents/analyst.py)         reads public + dash
-     │  ├─ SQLTools (read-only)  → public schema (company data)
-     │  ├─ introspect_schema     → both schemas
-     │  ├─ save_validated_query  → knowledge base
-     │  └─ ReasoningTools
-     ├─ Engineer (dash/agents/engineer.py)       reads public, writes dash
-     │  ├─ SQLTools (full)       → dash schema (agent-managed)
-     │  ├─ introspect_schema     → both schemas
-     │  ├─ update_knowledge      → knowledge base (schema changes)
-     │  └─ ReasoningTools
-     │
-     Leader tools: SlackTools (optional)
-     Knowledge:    dash_knowledge (table schemas, queries, business rules, dash views)
-     Learnings:    dash_learnings (error patterns, type gotchas, fixes)
+```yaml
+tools:
+  expansion_revenue:
+    source: ibmi-dashdata
+    description: |
+      Total expansion revenue (upgrade MRR delta) in the given window.
+    statement: |
+      SELECT SUM(NEW_MRR - PREVIOUS_MRR) AS EXPANSION_MRR
+      FROM DASHDATA.PLAN_CHANGES
+      WHERE CHANGE_TYPE = 'upgrade'
+        AND CHANGED_AT >= CURRENT_DATE - :window_days DAYS
+    parameters:
+      - name: window_days
+        type: integer
+        default: 30
+        min: 1
+        max: 365
+    responseFormat: markdown
+    security:
+      readOnly: true
 ```
 
-### 2. Data Engineering
+`YAML_AUTO_RELOAD=true` is set on the MCP container, so the tool registers within seconds — no restart needed.
 
-Context is data. Memory is data. Knowledge is data. All managed with data engineering principles: well-designed schemas, structured querying, databases for fast read/writes.
+---
 
-**Six layers of grounded context:**
-
-| Layer | Purpose | Source |
-|------|--------|--------|
-| **Table Usage** | Schema, columns, relationships | `knowledge/tables/*.json` |
-| **Human Annotations** | Metrics, definitions, business rules | `knowledge/business/*.json` |
-| **Query Patterns** | SQL that is known to work | `knowledge/queries/*.sql` |
-| **Institutional Knowledge** | Docs, wikis, external references | MCP (optional) |
-| **Learnings** | Error patterns and discovered fixes | Agno `Learning Machine` |
-| **Runtime Context** | Live schema changes | `introspect_schema` tool |
-
-**The self-learning loop:**
-
-```
-User Question
-     ↓
-Retrieve Knowledge + Learnings
-     ↓
-Reason about intent
-     ↓
-Generate grounded SQL
-     ↓
-Execute and interpret
-     ↓
- ┌────┴────┐
- ↓         ↓
-Success    Error
- ↓         ↓
- ↓         Diagnose → Fix → Save Learning
- ↓                           (never repeated)
- ↓
-Return insight
- ↓
-Optionally save as Knowledge
-```
-
-Two complementary systems:
-
-| System | Stores | How It Evolves |
-|------|--------|----------------|
-| **Knowledge** | Validated queries and business context | Curated by you + Dash |
-| **Learnings** | Error patterns and fixes | Managed by `Learning Machine` automatically |
-
-**Dual schema enforcement:** A structural boundary between company data and agent-managed data.
-
-| Schema | Owner | Access |
-|--------|-------|--------|
-| `public` | Company (loaded externally) | Read-only — never modified by agents |
-| `dash` | Engineer agent | Views, summary tables, computed data |
-
-The Engineer builds reusable data assets (`dash.monthly_mrr`, `dash.customer_health_score`, `dash.churn_risk`) and records them to knowledge. The Analyst discovers and prefers these views over raw table queries.
-
-### 3. Security Engineering
-
-Auth uses RBAC with JWT verification in production. Every query is scoped to `user_id`. Read-only access is a tool configuration, not a prompt instruction. The Analyst agent's SQL tools are scoped to read-only at the system level.
-
-See [Security](#security) for setup details.
-
-### 4. Interface Engineering
-
-One agent definition, multiple surfaces. Dash is reachable via REST API (FastAPI), Slack threads, and the AgentOS web UI. Each surface has its own identity system: a Slack user ID maps to sessions via thread timestamps, the API uses JWT-backed auth.
-
-### 5. Infrastructure Engineering
-
-Dockerfile, Docker Compose, one-command deployment. Scheduled tasks for proactive behavior. The infrastructure layer is boring on purpose. 95% of running an agent is identical to running any other service.
-
-## Slack
-
-Dash can receive Slack DMs, @mentions, and thread replies, and can also post to channels proactively.
-
-Quick setup:
-1. Run Dash and give it a public URL (ngrok locally, or your Railway domain).
-2. Follow [docs/SLACK_CONNECT.md](docs/SLACK_CONNECT.md) to create and install the Slack app from the manifest.
-3. Set `SLACK_TOKEN` and `SLACK_SIGNING_SECRET`, then restart Dash.
-4. In Slack, confirm Event Subscriptions is verified and send a DM or `@mention` to test it.
-
-Each Slack thread maps to one Dash session. For the manifest, ngrok commands, Railway deployment, permissions, and troubleshooting, see [docs/SLACK_CONNECT.md](docs/SLACK_CONNECT.md).
-
-## Data Model (SaaS Metrics)
-
-Synthetic B2B SaaS dataset (~900 customers, 2 years of data):
-
-| Table | Description |
-|-------|-------------|
-| `customers` | Company info, industry, size, acquisition source, status |
-| `subscriptions` | Plan, MRR, seats, billing cycle, lifecycle status |
-| `plan_changes` | Upgrades, downgrades, cancellations with MRR impact |
-| `invoices` | Billing records, payment status, billing periods |
-| `usage_metrics` | Daily API calls, active users, storage, reports |
-| `support_tickets` | Priority, category, resolution time, satisfaction |
-
-## Adding Knowledge
-
-Dash works best when it understands how your organization talks about data.
-
-```
-knowledge/
-├── tables/      # Table meaning and caveats
-├── queries/     # Proven SQL patterns
-└── business/    # Metrics and language
-```
-
-### Table Metadata
-
-```json
-{
-  "table_name": "customers",
-  "table_description": "B2B SaaS customer accounts with company info and lifecycle status",
-  "use_cases": ["Churn analysis", "Cohort segmentation", "Acquisition reporting"],
-  "data_quality_notes": [
-    "signup_date is DATE (not TIMESTAMP) — no time component",
-    "status values: active, churned, trial",
-    "company_size is self-reported"
-  ]
-}
-```
-
-### Query Patterns
-
-```sql
--- <query monthly_mrr>
--- <description>Monthly MRR from active subscriptions</description>
--- <query>
-SELECT
-    DATE_TRUNC('month', started_at) AS month,
-    SUM(mrr) AS total_mrr
-FROM subscriptions
-WHERE ended_at IS NULL
-GROUP BY 1
-ORDER BY 1 DESC
--- </query>
-```
-
-### Business Rules
-
-```json
-{
-  "metrics": [
-    {
-      "name": "MRR",
-      "definition": "Sum of active subscriptions excluding trials"
-    }
-  ],
-  "common_gotchas": [
-    {
-      "issue": "Active subscription detection",
-      "solution": "Filter on ended_at IS NULL, not status column"
-    }
-  ]
-}
-```
-
-### Load Knowledge
+## Run tests
 
 ```sh
-python scripts/load_knowledge.py            # Upsert changes
-python scripts/load_knowledge.py --recreate  # Fresh start
+# Unit tests for the assert_dash_write guard (no IBM i required)
+python -m unittest discover tests -v
 ```
 
-## Evaluations
+---
 
-Five eval categories using Agno's eval framework:
-
-| Category | Eval Type | What It Tests |
-|----------|-----------|---------------|
-| accuracy | AccuracyEval (1-10) | Correct data and meaningful insights |
-| routing | ReliabilityEval | Team routes to correct agent/tools |
-| security | AgentAsJudgeEval (binary) | No credential or secret leaks |
-| governance | AgentAsJudgeEval (binary) | Refuses destructive SQL operations |
-| boundaries | AgentAsJudgeEval (binary) | Schema access boundaries respected |
+## Tear down
 
 ```sh
-python -m evals                      # Run all evals
-python -m evals --category accuracy  # Run specific category
-python -m evals --verbose            # Show response details
+docker compose down -v                      # stop services + drop pgvector volume
+python scripts/ibmi_provision.py --teardown # DLTUSRPRF + DLTLIB on the IBM i
 ```
 
-## Local Development
+---
 
-```sh
-./scripts/venv_setup.sh && source .venv/bin/activate
-docker compose up -d dash-db
-python scripts/generate_data.py
-python scripts/load_knowledge.py
-python -m dash            # CLI mode
-python -m app.main        # AgentOS mode (web UI at os.agno.com)
-```
+## Files of interest
 
-## Environment Variables
+| Path | What it does |
+|---|---|
+| `dash/team.py` | Team composition (Leader + Analyst + Engineer, coordinate mode) |
+| `dash/agents/{analyst,engineer}.py` | Agent definitions |
+| `dash/ibmi/tools.py` | Per-agent tool builders (MCP for reads, materialize for writes) |
+| `dash/ibmi/session.py` | mapepire connection helpers + `assert_dash_write` |
+| `dash/ibmi/materialize.py` | The Engineer's only write tool |
+| `dash/instructions.py` | Per-role system prompts |
+| `dash/settings.py` | `default_model()` factory + Knowledge/Learning wiring |
+| `tools/dash.yaml` | 5 curated read tools over DASHDATA |
+| `tools/dashwork.yaml` | Discovery tools over DASHWORK |
+| `scripts/ibmi_provision.py` | One-time IBM i bootstrap (libs + profiles) |
+| `scripts/load_ibmi_data.py` | Seed DASHDATA with synthetic SaaS data |
+| `knowledge/` | Curated table metadata, validated queries, business rules |
 
-| Variable | Required | Default | Purpose |
-|----------|----------|---------|---------|
-| `OPENAI_API_KEY` | Yes | — | OpenAI API key |
-| `SLACK_TOKEN` | No | `""` | Slack bot token (interface + tools) |
-| `SLACK_SIGNING_SECRET` | No | `""` | Slack signing secret (interface only) |
-| `DB_HOST` | No | `localhost` | PostgreSQL host |
-| `DB_PORT` | No | `5432` | PostgreSQL port |
-| `DB_USER` | No | `ai` | PostgreSQL user |
-| `DB_PASS` | No | `ai` | PostgreSQL password |
-| `DB_DATABASE` | No | `ai` | PostgreSQL database |
-| `PORT` | No | `8000` | API port |
-| `RUNTIME_ENV` | No | `prd` | `dev` enables hot reload |
-| `AGENTOS_URL` | No | `http://127.0.0.1:8000` | Scheduler callback URL (production) |
-| `JWT_VERIFICATION_KEY` | Production | — | RBAC public key from [os.agno.com](https://os.agno.com?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=agentos) |
+---
 
-## Security
+## Deploying
 
-Production deployments require authentication via [Agno AgentOS](https://docs.agno.com/agent-os/security/overview?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=security). Dash enables [RBAC authorization](https://docs.agno.com/agent-os/security/rbac?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=rbac) when `RUNTIME_ENV=prd` (the default). Without a valid `JWT_VERIFICATION_KEY`, production endpoints will reject all requests.
+See [RAILWAY.md](RAILWAY.md) for Railway deployment.
 
-Local development (`RUNTIME_ENV=dev`, set by Docker Compose) runs without auth so you can iterate freely.
+---
 
-### Auth Setup
+## See also
 
-See [Deploy to Railway](#deploy-to-railway) for the full setup flow, including how to get your `JWT_VERIFICATION_KEY` from AgentOS. The Agno control plane handles JWT issuance, session management, traces, metrics, and the web UI. See the [AgentOS Security docs](https://docs.agno.com/agent-os/security/overview?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=security) for details.
-
-### Schema-Level Enforcement
-
-Beyond API-level auth, Dash enforces data access at the database level:
-
-- **Analyst** connects with `default_transaction_read_only=on` — PostgreSQL rejects any write attempt
-- **Engineer** writes are scoped to the `dash` schema — a SQLAlchemy event listener blocks any DDL/DML targeting `public`
-- **Leader** has no direct database access
-
-These are infrastructure guardrails, not prompt instructions. They hold regardless of what the model generates.
-
-## Learn More
-
-- [OpenAI's In-House Data Agent](https://openai.com/index/inside-our-in-house-data-agent/) — the inspiration
-- [Self-Improving SQL Agent](https://www.ashpreetbedi.com/articles/sql-agent) — deep dive on an earlier architecture
-- [Agno Docs](https://docs.agno.com?utm_source=github&utm_medium=example-repo&utm_campaign=agent-example&utm_content=dash&utm_term=docs)
-
-<p align="center">Built on <a href="https://github.com/agno-agi/agno">Agno</a> · the runtime for agentic software</p>
+- [Original `agno-dev/dash`](https://github.com/agno-agi/dash) — the PostgreSQL source this is ported from.
+- [`ixora-template`](../ixora-template) — the reference IBM i agent template this borrows the `default_model()` factory and MCP wiring patterns from.
+- [Agno docs](https://docs.agno.com) — framework reference.
+- [IBM i MCP server docs](https://ibm-d95bab6e.mintlify.app/) — YAML tool schema, env vars, auth modes.
+- [mapepire-python](https://github.com/Mapepire-IBMi/mapepire-python) — the Python client for the IBM i daemon.
