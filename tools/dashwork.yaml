@@ -1,0 +1,95 @@
+# DASHWORK discovery — what the Engineer has materialized
+#
+# The Engineer agent writes views and summary tables into the DASHWORK
+# library (it owns that library; OS authority blocks writes everywhere
+# else). The Analyst needs to *find* those artifacts so it can prefer a
+# pre-baked DASHWORK view over a fresh DASHDATA aggregation.
+#
+# `list-usable-tables` from the MCP defaults is generic and noisy; these
+# two tools are curated for that exact discovery workflow:
+#   list_dashwork_artifacts        — what's in DASHWORK?
+#   describe_dashwork_view         — what columns does it have?
+
+sources:
+  ibmi-dashwork:
+    host: ${DB2I_HOST}
+    user: ${DB2I_USER}
+    password: ${DB2I_PASS}
+    port: ${DB2I_PORT:-8076}
+    ignore-unauthorized: true
+
+tools:
+
+  list_dashwork_artifacts:
+    source: ibmi-dashwork
+    description: |
+      List every table and view the Engineer has materialized into the
+      DASHWORK library, with object type, text/remarks, and row count.
+      Use this first when looking for a pre-built artifact before
+      composing a fresh DASHDATA aggregation.
+    statement: |
+      SELECT TABLE_NAME,
+             TABLE_TYPE,
+             TABLE_TEXT,
+             NUMBER_ROWS AS ROW_COUNT
+      FROM QSYS2.SYSTABLES
+      WHERE TABLE_SCHEMA = 'DASHWORK'
+      ORDER BY TABLE_NAME
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "discovery"
+      title: "List DASHWORK Artifacts"
+
+  describe_dashwork_view:
+    source: ibmi-dashwork
+    description: |
+      Describe the columns of a DASHWORK view or table: column name,
+      data type, length, nullability, ordinal position, and the
+      column-level text/remarks the Engineer added when materializing
+      the artifact. Pass the unqualified object name (e.g. 'MONTHLY_MRR').
+    statement: |
+      SELECT COLUMN_NAME,
+             DATA_TYPE,
+             LENGTH,
+             NUMERIC_SCALE,
+             IS_NULLABLE,
+             ORDINAL_POSITION,
+             COLUMN_TEXT
+      FROM QSYS2.SYSCOLUMNS
+      WHERE TABLE_SCHEMA = 'DASHWORK'
+        AND TABLE_NAME = UPPER(:view_name)
+      ORDER BY ORDINAL_POSITION
+    parameters:
+      - name: view_name
+        type: string
+        description: "Unqualified DASHWORK object name (e.g. 'MONTHLY_MRR')"
+        required: true
+        pattern: "^[A-Z_][A-Z0-9_]*$"
+    responseFormat: markdown
+    security:
+      readOnly: true
+    annotations:
+      readOnlyHint: true
+      idempotentHint: true
+      domain: "dash"
+      category: "discovery"
+      title: "Describe DASHWORK View"
+
+toolsets:
+  dashwork_discovery:
+    title: "DASHWORK Discovery"
+    description: "Find and inspect Engineer-materialized artifacts in DASHWORK"
+    tools:
+      - list_dashwork_artifacts
+      - describe_dashwork_view
+
+metadata:
+  version: "1.0.0"
+  description: "DASHWORK discovery tools for the Analyst"
+  domain: "dash"
+  category: "discovery"
