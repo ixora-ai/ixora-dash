@@ -28,13 +28,16 @@ tools:
       Use this first when looking for a pre-built artifact before
       composing a fresh DASHDATA aggregation.
     statement: |
-      SELECT TABLE_NAME,
-             TABLE_TYPE,
-             TABLE_TEXT,
-             NUMBER_ROWS AS ROW_COUNT
-      FROM QSYS2.SYSTABLES
-      WHERE TABLE_SCHEMA = 'DASHWORK'
-      ORDER BY TABLE_NAME
+      SELECT t.TABLE_NAME,
+             t.TABLE_TYPE,
+             t.TABLE_TEXT,
+             s.NUMBER_ROWS AS ROW_COUNT
+      FROM QSYS2.SYSTABLES t
+      LEFT JOIN QSYS2.SYSTABLESTAT s
+        ON s.TABLE_SCHEMA = t.TABLE_SCHEMA
+       AND s.TABLE_NAME   = t.TABLE_NAME
+      WHERE t.TABLE_SCHEMA = 'DASHWORK'
+      ORDER BY t.TABLE_NAME
     responseFormat: markdown
     security:
       readOnly: true
