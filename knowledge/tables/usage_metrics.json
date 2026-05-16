@@ -1,5 +1,5 @@
 {
-  "table_name": "usage_metrics",
+  "table_name": "DASHDATA.USAGE_METRICS",
   "table_description": "Daily product usage metrics per customer — API calls, active users, storage, reports.",
   "use_cases": [
     "Correlate usage with churn risk (low usage → high churn probability)",
@@ -10,17 +10,18 @@
   "data_quality_notes": [
     "Not every day has a row — data is sampled 3-5 days per month per customer",
     "Use AVG or SUM with GROUP BY to get monthly aggregates",
-    "active_users can exceed seats (minimum is 1, not 0)",
-    "storage_mb is cumulative (not daily delta)"
+    "ACTIVE_USERS can exceed SEATS (minimum is 1, not 0)",
+    "STORAGE_MB is cumulative (not daily delta)",
+    "Date filters use Db2 for i labeled durations: e.g., METRIC_DATE >= CURRENT_DATE - 30 DAYS"
   ],
   "table_columns": [
-    {"name": "id", "type": "SERIAL", "description": "Primary key"},
-    {"name": "customer_id", "type": "INTEGER", "description": "FK to customers.id"},
-    {"name": "metric_date", "type": "DATE", "description": "Date of measurement"},
-    {"name": "api_calls", "type": "INTEGER", "description": "Number of API calls that day"},
-    {"name": "active_users", "type": "INTEGER", "description": "Users who logged in that day"},
-    {"name": "storage_mb", "type": "NUMERIC(10,2)", "description": "Total storage used in MB"},
-    {"name": "reports_generated", "type": "INTEGER", "description": "Reports created that day"},
-    {"name": "integrations_active", "type": "INTEGER", "description": "Number of active integrations"}
+    {"name": "ID", "type": "INTEGER GENERATED ALWAYS AS IDENTITY", "description": "Primary key"},
+    {"name": "CUSTOMER_ID", "type": "INTEGER", "description": "FK to DASHDATA.CUSTOMERS.ID"},
+    {"name": "METRIC_DATE", "type": "DATE", "description": "Date of measurement"},
+    {"name": "API_CALLS", "type": "INTEGER", "description": "Number of API calls that day"},
+    {"name": "ACTIVE_USERS", "type": "INTEGER", "description": "Users who logged in that day"},
+    {"name": "STORAGE_MB", "type": "DECIMAL(10,2)", "description": "Total storage used in MB"},
+    {"name": "REPORTS_GENERATED", "type": "INTEGER", "description": "Reports created that day"},
+    {"name": "INTEGRATIONS_ACTIVE", "type": "INTEGER", "description": "Number of active integrations"}
   ]
 }

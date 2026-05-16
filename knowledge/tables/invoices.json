@@ -1,29 +1,30 @@
 {
-  "table_name": "invoices",
+  "table_name": "DASHDATA.INVOICES",
   "table_description": "Billing records — invoice amounts, payment status, and billing periods.",
   "use_cases": [
     "Calculate collected revenue vs billed revenue",
     "Identify failed payments and payment failure rate",
-    "Track revenue by period (period_start/period_end)",
-    "Analyze payment timing (days between issued_at and paid_at)"
+    "Track revenue by period (PERIOD_START/PERIOD_END)",
+    "Analyze payment timing (days between ISSUED_AT and PAID_AT)"
   ],
   "data_quality_notes": [
-    "paid_at is NULL for pending and failed invoices",
-    "status values: 'paid', 'pending', 'failed', 'refunded'",
-    "Annual billing invoices have amount = mrr * 12 * 0.9 (10% annual discount)",
-    "period_start and period_end are DATE (not TIMESTAMP)",
-    "amount is in USD — currency column exists but all values are 'USD'"
+    "PAID_AT is NULL for pending and failed invoices",
+    "STATUS values: 'paid', 'pending', 'failed', 'refunded'",
+    "Annual billing invoices have AMOUNT = MRR * 12 * 0.9 (10% annual discount)",
+    "PERIOD_START and PERIOD_END are DATE (not TIMESTAMP)",
+    "AMOUNT is in USD — CURRENCY column exists but all values are 'USD'",
+    "For days-between-dates use DAYS(PAID_AT) - DAYS(ISSUED_AT); for filters like 'last 90 days' use CURRENT_DATE - 90 DAYS"
   ],
   "table_columns": [
-    {"name": "id", "type": "SERIAL", "description": "Primary key"},
-    {"name": "customer_id", "type": "INTEGER", "description": "FK to customers.id"},
-    {"name": "subscription_id", "type": "INTEGER", "description": "FK to subscriptions.id"},
-    {"name": "amount", "type": "NUMERIC(10,2)", "description": "Invoice amount in USD"},
-    {"name": "currency", "type": "TEXT", "description": "Currency code (always 'USD')"},
-    {"name": "status", "type": "TEXT", "description": "Payment status: paid, pending, failed, refunded"},
-    {"name": "issued_at", "type": "TIMESTAMP", "description": "When the invoice was issued"},
-    {"name": "paid_at", "type": "TIMESTAMP", "description": "When payment was received — NULL if not paid"},
-    {"name": "period_start", "type": "DATE", "description": "Billing period start date"},
-    {"name": "period_end", "type": "DATE", "description": "Billing period end date"}
+    {"name": "ID", "type": "INTEGER GENERATED ALWAYS AS IDENTITY", "description": "Primary key"},
+    {"name": "CUSTOMER_ID", "type": "INTEGER", "description": "FK to DASHDATA.CUSTOMERS.ID"},
+    {"name": "SUBSCRIPTION_ID", "type": "INTEGER", "description": "FK to DASHDATA.SUBSCRIPTIONS.ID"},
+    {"name": "AMOUNT", "type": "DECIMAL(10,2)", "description": "Invoice amount in USD"},
+    {"name": "CURRENCY", "type": "VARCHAR", "description": "Currency code (always 'USD')"},
+    {"name": "STATUS", "type": "VARCHAR", "description": "Payment status: paid, pending, failed, refunded"},
+    {"name": "ISSUED_AT", "type": "TIMESTAMP", "description": "When the invoice was issued"},
+    {"name": "PAID_AT", "type": "TIMESTAMP", "description": "When payment was received — NULL if not paid"},
+    {"name": "PERIOD_START", "type": "DATE", "description": "Billing period start date"},
+    {"name": "PERIOD_END", "type": "DATE", "description": "Billing period end date"}
   ]
 }

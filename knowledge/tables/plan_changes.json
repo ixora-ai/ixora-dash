@@ -1,5 +1,5 @@
 {
-  "table_name": "plan_changes",
+  "table_name": "DASHDATA.PLAN_CHANGES",
   "table_description": "Log of plan upgrades, downgrades, and cancellations with MRR impact.",
   "use_cases": [
     "Calculate net revenue retention (expansion - contraction - churn)",
@@ -8,20 +8,21 @@
     "Identify common upgrade paths"
   ],
   "data_quality_notes": [
-    "new_plan is NULL for cancellations",
-    "new_mrr is 0 for cancellations",
-    "change_type values: 'upgrade', 'downgrade', 'cancellation'",
-    "MRR delta = new_mrr - previous_mrr (negative for downgrades and cancellations)",
-    "Cancellation reasons are NOT in this table — use subscriptions.cancellation_reason instead"
+    "NEW_PLAN is NULL for cancellations",
+    "NEW_MRR is 0 for cancellations",
+    "CHANGE_TYPE values: 'upgrade', 'downgrade', 'cancellation'",
+    "MRR delta = NEW_MRR - PREVIOUS_MRR (negative for downgrades and cancellations)",
+    "Cancellation reasons are NOT in this table — use DASHDATA.SUBSCRIPTIONS.CANCELLATION_REASON instead",
+    "On Db2 for i, group monthly buckets with YEAR(CHANGED_AT)*100 + MONTH(CHANGED_AT) or (CHANGED_AT - (DAY(CHANGED_AT) - 1) DAYS)"
   ],
   "table_columns": [
-    {"name": "id", "type": "SERIAL", "description": "Primary key"},
-    {"name": "customer_id", "type": "INTEGER", "description": "FK to customers.id"},
-    {"name": "previous_plan", "type": "TEXT", "description": "Plan before change"},
-    {"name": "new_plan", "type": "TEXT", "description": "Plan after change — NULL for cancellations"},
-    {"name": "previous_mrr", "type": "NUMERIC(10,2)", "description": "MRR before change"},
-    {"name": "new_mrr", "type": "NUMERIC(10,2)", "description": "MRR after change — 0 for cancellations"},
-    {"name": "change_type", "type": "TEXT", "description": "Type: upgrade, downgrade, cancellation"},
-    {"name": "changed_at", "type": "TIMESTAMP", "description": "When the change occurred"}
+    {"name": "ID", "type": "INTEGER GENERATED ALWAYS AS IDENTITY", "description": "Primary key"},
+    {"name": "CUSTOMER_ID", "type": "INTEGER", "description": "FK to DASHDATA.CUSTOMERS.ID"},
+    {"name": "PREVIOUS_PLAN", "type": "VARCHAR", "description": "Plan before change"},
+    {"name": "NEW_PLAN", "type": "VARCHAR", "description": "Plan after change — NULL for cancellations"},
+    {"name": "PREVIOUS_MRR", "type": "DECIMAL(10,2)", "description": "MRR before change"},
+    {"name": "NEW_MRR", "type": "DECIMAL(10,2)", "description": "MRR after change — 0 for cancellations"},
+    {"name": "CHANGE_TYPE", "type": "VARCHAR", "description": "Type: upgrade, downgrade, cancellation"},
+    {"name": "CHANGED_AT", "type": "TIMESTAMP", "description": "When the change occurred"}
   ]
 }

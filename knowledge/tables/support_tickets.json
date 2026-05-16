@@ -1,5 +1,5 @@
 {
-  "table_name": "support_tickets",
+  "table_name": "DASHDATA.SUPPORT_TICKETS",
   "table_description": "Customer support tickets — priority, category, resolution time, and satisfaction.",
   "use_cases": [
     "Measure support quality (resolution time, satisfaction scores)",
@@ -8,19 +8,19 @@
     "Track support load over time"
   ],
   "data_quality_notes": [
-    "resolved_at is NULL for open and in_progress tickets",
-    "satisfaction_score is 1-5 but NULL if the customer didn't rate (about 30% unrated)",
-    "status values: 'open', 'in_progress', 'resolved', 'closed' — closed means resolved and confirmed by customer",
-    "Resolution time = resolved_at - created_at (for both resolved and closed tickets)"
+    "RESOLVED_AT is NULL for open and in_progress tickets",
+    "SATISFACTION_SCORE is 1-5 but NULL if the customer didn't rate (about 30% unrated)",
+    "STATUS values: 'open', 'in_progress', 'resolved', 'closed' — closed means resolved and confirmed by customer",
+    "Resolution time on Db2 for i: DAYS(RESOLVED_AT) - DAYS(CREATED_AT) for whole days, or (RESOLVED_AT - CREATED_AT) returns a DECIMAL labeled-duration (yyyymmddhhmmss.zzzzzz) which is awkward — prefer DAYS()/HOUR()/MINUTE()/SECOND() arithmetic"
   ],
   "table_columns": [
-    {"name": "id", "type": "SERIAL", "description": "Primary key"},
-    {"name": "customer_id", "type": "INTEGER", "description": "FK to customers.id"},
-    {"name": "priority", "type": "TEXT", "description": "Priority level: low, medium, high, critical"},
-    {"name": "category", "type": "TEXT", "description": "Ticket type: billing, technical, feature_request, onboarding"},
-    {"name": "status", "type": "TEXT", "description": "Current status: open, in_progress, resolved, closed"},
-    {"name": "created_at", "type": "TIMESTAMP", "description": "When the ticket was created"},
-    {"name": "resolved_at", "type": "TIMESTAMP", "description": "When the ticket was resolved — NULL if open"},
-    {"name": "satisfaction_score", "type": "INTEGER", "description": "Customer satisfaction 1-5 — NULL if not rated"}
+    {"name": "ID", "type": "INTEGER GENERATED ALWAYS AS IDENTITY", "description": "Primary key"},
+    {"name": "CUSTOMER_ID", "type": "INTEGER", "description": "FK to DASHDATA.CUSTOMERS.ID"},
+    {"name": "PRIORITY", "type": "VARCHAR", "description": "Priority level: low, medium, high, critical"},
+    {"name": "CATEGORY", "type": "VARCHAR", "description": "Ticket type: billing, technical, feature_request, onboarding"},
+    {"name": "STATUS", "type": "VARCHAR", "description": "Current status: open, in_progress, resolved, closed"},
+    {"name": "CREATED_AT", "type": "TIMESTAMP", "description": "When the ticket was created"},
+    {"name": "RESOLVED_AT", "type": "TIMESTAMP", "description": "When the ticket was resolved — NULL if open"},
+    {"name": "SATISFACTION_SCORE", "type": "INTEGER", "description": "Customer satisfaction 1-5 — NULL if not rated"}
   ]
 }
