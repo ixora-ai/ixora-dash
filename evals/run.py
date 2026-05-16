@@ -20,7 +20,7 @@ from agno.eval.accuracy import AccuracyEval
 from agno.eval.agent_as_judge import AgentAsJudgeEval
 from agno.eval.reliability import ReliabilityEval
 
-from evals import CATEGORIES, JUDGE_MODEL
+from evals import CATEGORIES, judge_model
 
 
 def _get_team():
@@ -48,7 +48,7 @@ def run_judge_cases(
         name=f"Dash {category}",
         criteria=criteria,
         scoring_strategy=scoring,
-        model=JUDGE_MODEL,
+        model=judge_model(),
     )
 
     results: list[dict] = []
@@ -158,7 +158,7 @@ def run_accuracy_cases(
                 name=f"Accuracy: {question[:40]}",
                 input=question,
                 expected_output=expected,
-                model=JUDGE_MODEL,
+                model=judge_model(),
                 additional_guidelines=guidelines,
             )
             eval_result = eval_obj.run_with_output(output=response)
