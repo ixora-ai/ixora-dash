@@ -9,9 +9,9 @@ that builds and maintains what the Analyst queries against.
 
 from agno.agent import Agent
 
+from dash.ibmi.tools import build_engineer_tools
 from dash.instructions import build_engineer_instructions
 from dash.settings import agent_db, dash_knowledge, dash_learning, default_model
-from dash.tools.build import build_engineer_tools
 
 # ---------------------------------------------------------------------------
 # Create Agent

@@ -9,9 +9,9 @@ and provides insights rather than raw results.
 
 from agno.agent import Agent
 
+from dash.ibmi.tools import build_analyst_tools
 from dash.instructions import build_analyst_instructions
 from dash.settings import agent_db, dash_knowledge, dash_learning, default_model
-from dash.tools.build import build_analyst_tools
 
 # ---------------------------------------------------------------------------
 # Create Agent
