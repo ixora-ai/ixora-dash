@@ -4,12 +4,9 @@ IBM i Session
 
 Mapepire connection helpers and the Engineer's write guard.
 
-Mirrors the dual-engine pattern from ``db/session.py`` (postgres), but for
-Db2 for i over the Mapepire wire protocol:
-
-- ``engineer_pool()`` — a write-capable connection pool used exclusively by
-  the ``materialize_dash_artifact`` tool. JDBC libraries list resolves
-  unqualified references to DASHWORK first, then DASHDATA.
+- ``engineer_creds()`` / ``engineer_options()`` — credential + JDBC option
+  builders for the Engineer profile (DASHENG). Each materialize call opens
+  a fresh ``SQLJob`` with these — see ``dash/ibmi/materialize.py``.
 - ``assert_dash_write()`` — defense-in-depth guard that inspects SQL before
   it reaches mapepire. Rejects reads, rejects writes to DASHDATA, and
   requires DASHWORK to be explicitly qualified on the target.
@@ -21,11 +18,8 @@ profile (``DASHMCP``) that has only ``*USE`` authority on DASHDATA/DASHWORK.
 
 import os
 import re
-from functools import lru_cache
 
 from mapepire_python import DaemonServer
-from mapepire_python.pool import Pool
-from mapepire_python.pool.pool_client import PoolOptions
 
 # ---------------------------------------------------------------------------
 # Library configuration (read at import time, like SQLAlchemy URL config)
@@ -40,17 +34,17 @@ DASH_LIB = os.environ.get("DASH_IBMI_DASH_LIB", "DASHWORK")
 def _require_env(key: str) -> str:
     """Read an env var or fail with a clear message.
 
-    Called lazily from ``engineer_pool`` so import-time evaluation in
+    Called lazily by ``engineer_creds`` so import-time evaluation in
     environments without IBM i credentials (e.g. tests, ``ruff check``)
     keeps working.
     """
     val = os.environ.get(key)
     if not val:
-        raise RuntimeError(f"required env var {key} is not set for the DASHENG mapepire pool")
+        raise RuntimeError(f"required env var {key} is not set for the DASHENG mapepire connection")
     return val
 
 
-def _engineer_creds() -> DaemonServer:
+def engineer_creds() -> DaemonServer:
     """Build mapepire credentials for the Engineer profile (DASHENG)."""
     return DaemonServer(
         host=_require_env("DB2I_HOST"),
@@ -61,7 +55,7 @@ def _engineer_creds() -> DaemonServer:
     )
 
 
-def _engineer_options() -> dict:
+def engineer_options() -> dict:
     """JDBC options for the Engineer connection.
 
     ``naming=system`` keeps Db2 for i in CL-style library list mode.
@@ -69,23 +63,6 @@ def _engineer_options() -> dict:
     resolve to engineer-owned artifacts first.
     """
     return {"naming": "system", "libraries": f"{DASH_LIB},{SOURCE_LIB}"}
-
-
-@lru_cache
-def engineer_pool() -> Pool:
-    """Mapepire connection pool for the Engineer (cached).
-
-    Writes only to DASHWORK. The pool is small (max 4) — the Engineer
-    materializes artifacts serially, one statement at a time.
-    """
-    return Pool(
-        PoolOptions(
-            creds=_engineer_creds(),
-            max_size=4,
-            starting_size=1,
-            opts=_engineer_options(),  # type: ignore[arg-type]
-        )
-    )
 
 
 # ---------------------------------------------------------------------------

@@ -6,14 +6,14 @@ IBM i must funnel through this tool. Reads stay on the MCP read path
 (``run-sql-query``) bound to the read-only DASHMCP profile.
 """
 
-import asyncio
 import re
 
 from agno.tools import tool
 from agno.utils.log import logger
 from mapepire_python import Error as MapepireError
+from mapepire_python.client.sql_job import SQLJob
 
-from dash.ibmi.session import DASH_LIB, assert_dash_write, engineer_pool
+from dash.ibmi.session import DASH_LIB, assert_dash_write, engineer_creds, engineer_options
 
 # Pull the leading verb out of the statement (after an optional CTE prefix)
 # so we can put it in the success message. Same shape as the verb portion of
@@ -75,12 +75,9 @@ def materialize_dash_artifact(sql: str) -> str:
 
     verb, target = _summarize(sql)
 
-    async def _run() -> None:
-        pool = engineer_pool()
-        await pool.execute(sql)
-
     try:
-        asyncio.run(_run())
+        with SQLJob(engineer_creds(), options=engineer_options()) as job:
+            result = job.query_and_run(sql)
     except MapepireError as exc:
         sql_state = getattr(exc, "sqlstate", None) or "unknown"
         logger.error(f"materialize_dash_artifact failed [{sql_state}]: {exc}")
@@ -88,5 +85,11 @@ def materialize_dash_artifact(sql: str) -> str:
     except (RuntimeError, OSError) as exc:
         logger.error(f"materialize_dash_artifact transport error: {exc}")
         return f"FAILED: unknown — {exc}"
+
+    if isinstance(result, dict) and not result.get("success", True):
+        sql_state = result.get("sql_state") or "unknown"
+        err = result.get("error") or str(result)
+        logger.error(f"materialize_dash_artifact failed [{sql_state}]: {err}")
+        return f"FAILED: {sql_state} — {err}"
 
     return f"OK: {verb} {target}"
