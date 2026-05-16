@@ -32,6 +32,7 @@ DEFAULT_MCP_URL = "http://ibmi-mcp-server:3010/mcp"
 def ibmi_tools(
     *,
     include_tools: list[str] | None = None,
+    requires_confirmation_tools: list[str] | None = None,
     timeout_seconds: int = 60,
 ) -> MCPTools:
     """Connect to the IBM i MCP server.
@@ -44,13 +45,16 @@ def ibmi_tools(
     The MCP server itself decides which tools are exposed (see
     ``tools/dash.yaml``, ``tools/dashwork.yaml`` and
     ``IBMI_ENABLE_DEFAULT_TOOLS``). Pass ``include_tools`` to narrow the
-    surface to a curated subset.
+    surface to a curated subset, and ``requires_confirmation_tools`` to gate
+    specific tools behind a user prompt (see ixora-template's
+    agents/utils/toolsets.py for the pattern this mirrors).
     """
     return MCPTools(
         url=getenv("MCP_URL", DEFAULT_MCP_URL),
         transport="streamable-http",
         timeout_seconds=timeout_seconds,
         include_tools=include_tools,
+        requires_confirmation_tools=requires_confirmation_tools or [],
     )
 
 
@@ -59,7 +63,9 @@ def build_analyst_tools(knowledge: Knowledge) -> list:
 
     The Analyst sees both DASHDATA (source) and DASHWORK (Engineer-
     materialized) via the MCP toolset. Writes are impossible at the OS
-    + driver level; no Python guard required on this path.
+    + driver level (DASHMCP profile + JDBC ``access=read only``), so no
+    confirmation is required on Analyst's read path — it would only add
+    friction without changing safety.
     """
     return [
         ibmi_tools(),
@@ -71,12 +77,21 @@ def build_analyst_tools(knowledge: Knowledge) -> list:
 def build_engineer_tools(knowledge: Knowledge) -> list:
     """Tools for the Engineer — IBM i reads + DASHWORK writes + knowledge.
 
-    ``materialize_dash_artifact`` is the *only* write surface. Reads still
-    flow through the MCP toolset to keep observability and rate-limiting
-    consistent with the Analyst.
+    Two confirmation gates protect against accidental damage:
+
+    1. ``execute_sql`` (MCP) requires confirmation. The Engineer's MCP path
+       still rides DASHMCP (read-only at the JDBC layer), but ad-hoc SQL
+       from the Engineer's reasoning chain is the riskiest read surface in
+       the stack — large scans, cross-library probes, anything that touches
+       DASHDATA. The user sees the SQL before it runs.
+
+    2. ``materialize_dash_artifact`` carries its own ``requires_confirmation``
+       on its ``@tool`` decorator (see ``dash/ibmi/materialize.py``). Every
+       write into DASHWORK gets an explicit user-yes before mapepire receives
+       the statement.
     """
     return [
-        ibmi_tools(),
+        ibmi_tools(requires_confirmation_tools=["execute_sql"]),
         materialize_dash_artifact,
         create_update_knowledge_tool(knowledge),
         ReasoningTools(),

@@ -41,7 +41,7 @@ def _summarize(sql: str) -> tuple[str, str]:
     return verb, target
 
 
-@tool
+@tool(requires_confirmation=True)
 def materialize_dash_artifact(sql: str) -> str:
     """Execute a write statement against the DASHWORK library.
 
