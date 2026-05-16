@@ -91,9 +91,133 @@ The MCP server is deliberately **not** exposed to the host — only `dash-api` c
 
 ---
 
-## Architecture: read vs write split
+## Why ixora-dash exists
 
-Identical pattern to the original `dash`, except every layer is IBM i instead of Postgres schemas:
+Ask a question in English of your Db2 for i data, get a correct, meaningful answer. That's the goal. But raw LLMs writing SQL hit a wall fast: schemas lack meaning, types are misleading, tribal knowledge is missing, there's no way to learn from mistakes, and results lack interpretation.
+
+The root cause is missing context and missing memory. ixora-dash solves this with **six layers of grounded context**, a **self-learning loop** that improves with every query, and a **two-profile IBM i boundary** that makes "the Analyst can't break production" a kernel-level guarantee rather than a prompt instruction.
+
+## Dash Architecture: Five Layers, One System
+
+Agentic software is just software with the business logic replaced by agents. Everything else is systems engineering. ixora-dash is built across five layers that reinforce each other.
+
+```
+Agent Engineering     →  dash/team.py + dash/agents/
+Data Engineering      →  knowledge/ + Learning Machine + Db2 for i (DASHDATA/DASHWORK)
+Security Engineering  →  IBM i object authority + JDBC access=read only + assert_dash_write
+Interface Engineering →  app/main.py (FastAPI) + AgentOS web UI + Slack
+Infrastructure        →  Dockerfile + compose.yaml + scripts/
+```
+
+### 1. Agent Engineering
+
+The agent team and execution flow. Model, instructions, tools, knowledge, and the self-learning loop.
+
+```
+AgentOS (app/main.py)  [scheduler=True, tracing=True]
+ ├── FastAPI / Uvicorn
+ ├── Slack Interface (optional)
+ └── Dash Team (dash/team.py, coordinate mode)
+     ├─ Analyst (dash/agents/analyst.py)        reads DASHDATA + DASHWORK
+     │  ├─ MCPTools                  → ibmi-mcp-server (as DASHMCP, RO)
+     │  │   ├─ run-sql-query, describe-table, list-usable-tables
+     │  │   ├─ list_dashwork_artifacts, describe_dashwork_view
+     │  │   └─ curated metric tools: monthly_mrr, churn_by_cohort,
+     │  │       top_at_risk_customers, ticket_satisfaction_summary,
+     │  │       revenue_by_industry
+     │  ├─ save_validated_query      → knowledge base (pgvector)
+     │  └─ ReasoningTools
+     ├─ Engineer (dash/agents/engineer.py)      reads DASHDATA + DASHWORK, writes DASHWORK
+     │  ├─ MCPTools                  → ibmi-mcp-server (same RO surface)
+     │  ├─ materialize_dash_artifact → mapepire as DASHENG, writes DASHWORK only
+     │  ├─ update_knowledge          → knowledge base (records new artifacts)
+     │  └─ ReasoningTools
+     │
+     Leader tools: SlackTools (optional), update_dashboard
+     Knowledge:    dash_knowledge (table schemas, queries, business rules, DASHWORK views)
+     Learnings:    dash_learnings (error patterns, type gotchas, fixes)
+```
+
+**How the Analyst works.** Every request lands at the Leader, which routes data questions to the Analyst. The Analyst's loop is:
+
+1. Search `dash_knowledge` for a validated query or a relevant DASHWORK view.
+2. Search `dash_learnings` for known type quirks, NULL behaviors, gotchas.
+3. Call `list_dashwork_artifacts` if the question might match a materialized view (Engineer's work is faster than re-aggregating).
+4. Compose Db2 for i SQL (`FETCH FIRST N`, `MONTH()`, `UPPER()`, uppercase identifiers).
+5. Execute via `run-sql-query` — or pick a curated tool like `monthly_mrr` when it fits.
+6. On error, call `describe-table` on the offending table, fix, and `save_learning` so the next agent never repeats it.
+7. On success, return **insights** (not raw rows) and offer to `save_validated_query` for reuse.
+
+**How the Engineer works.** When the Analyst keeps re-aggregating the same expensive thing, or the user asks for a "view" or "summary table", the Leader routes to the Engineer. The Engineer's loop is:
+
+1. `describe-table` against each DASHDATA source the new artifact will read.
+2. Compose a single Db2 for i DDL (e.g. `CREATE OR REPLACE VIEW DASHWORK.MONTHLY_MRR AS SELECT YEAR(STARTED_AT)*100+MONTH(STARTED_AT) AS PERIOD, SUM(MRR) FROM DASHDATA.SUBSCRIPTIONS WHERE STATUS='active' GROUP BY YEAR(STARTED_AT)*100+MONTH(STARTED_AT)`).
+3. Submit through `materialize_dash_artifact(sql)`. The guard rejects reads, rejects DASHDATA writes, and requires the target to be qualified with `DASHWORK.` — defense-in-depth on top of the IBM i authority refusing the same things outright.
+4. On success, call `update_knowledge` recording the view's name, columns, joins, and an example SELECT — so the Analyst can discover it on the next prompt.
+5. Both agents share the same MCP read surface, so the Engineer can verify its own work without a context switch.
+
+Because objects in DASHWORK inherit `DASHENG` ownership, the Engineer has `*ALL` on everything it materializes — no extra grants needed for it to alter or drop its own artifacts later.
+
+### 2. Data Engineering
+
+Context is data. Memory is data. Knowledge is data. All managed with data engineering principles: well-designed schemas, structured querying, databases for fast read/writes.
+
+**Six layers of grounded context:**
+
+| Layer | Purpose | Source |
+|---|---|---|
+| **Table Usage** | Schema, columns, relationships | `knowledge/tables/*.json` |
+| **Business Annotations** | Metrics, definitions, business rules | `knowledge/business/*.json` |
+| **Query Patterns** | Db2 for i SQL that's known to work | `knowledge/queries/*.sql` |
+| **Curated MCP Tools** | Typed, parameterized canonical questions | `tools/dash.yaml`, `tools/dashwork.yaml` |
+| **Learnings** | Error patterns and discovered fixes | Agno `LearningMachine` |
+| **Runtime Schema** | Live introspection of DASHDATA/DASHWORK | `describe-table`, `list-usable-tables` |
+
+**The self-learning loop:**
+
+```
+User Question
+     ↓
+Retrieve Knowledge + Learnings
+     ↓
+Reason about intent (Db2 for i quirks, library conventions)
+     ↓
+Generate grounded SQL  or  pick a curated YAML tool
+     ↓
+Execute via ibmi-mcp-server (DASHMCP, read-only)
+     ↓
+ ┌────┴────┐
+ ↓         ↓
+Success    Error
+ ↓         ↓
+ ↓         describe-table → Fix → save_learning
+ ↓                                 (never repeated)
+ ↓
+Return insight
+ ↓
+Optionally save_validated_query, or kick to Engineer
+to materialize a DASHWORK view for next time
+```
+
+Two complementary systems:
+
+| System | Stores | How It Evolves |
+|---|---|---|
+| **Knowledge** | Validated queries, table metadata, business context, DASHWORK artifacts | Curated by you + Engineer's `update_knowledge` |
+| **Learnings** | Error patterns and fixes | Managed by `LearningMachine` automatically (`mode=AGENTIC`) |
+
+**Dual-library enforcement.** Where the original `dash` uses two PostgreSQL schemas, ixora-dash uses two **IBM i libraries** plus two distinct **profiles** so the boundary becomes a kernel-level authority check, not a regex on a connection string.
+
+| Library | Owner | Identity that touches it | Access |
+|---|---|---|---|
+| `DASHDATA` | bootstrap admin | `DASHMCP` (read via MCP), `DASHENG` (read via mapepire) | Read-only — never modified by agents |
+| `DASHWORK` | `DASHENG` (after `CHGOBJOWN`) | `DASHMCP` (read via MCP), `DASHENG` (read + write via mapepire) | Engineer-managed: views, summary tables, indexes |
+
+The Engineer builds reusable assets (`DASHWORK.MONTHLY_MRR`, `DASHWORK.CUSTOMER_HEALTH`, `DASHWORK.CHURN_RISK`) and records them to `dash_knowledge`. The Analyst discovers and prefers these views over raw DASHDATA aggregations.
+
+### 3. Security Engineering
+
+In production, AgentOS auth uses RBAC with JWT verification — every session is scoped to a `user_id`. That's the API perimeter. The IBM i perimeter is enforced one layer deeper:
 
 | Path | Identity | Library access | Enforced by |
 |---|---|---|---|
@@ -103,11 +227,19 @@ Identical pattern to the original `dash`, except every layer is IBM i instead of
 
 Three guarantees stack:
 
-1. **`DASHENG` cannot write to DASHDATA.** OS authority refuses it.
-2. **`DASHMCP` cannot write anywhere.** OS authority + driver-level `access=read only`.
-3. **`materialize_dash_artifact` rejects malformed statements** before mapepire sees them: must be a write verb, must qualify `DASHWORK.`, must not target `DASHDATA`.
+1. **`DASHENG` cannot write to DASHDATA.** OS authority refuses it (`SQL0551 — Not authorized`). Even if every Python guard is removed and the agent issues `DELETE FROM DASHDATA.CUSTOMERS`, the IBM i kernel rejects it.
+2. **`DASHMCP` cannot write anywhere.** Two layers stack: OS authority gives it `*USE` only, and JDBC `access=read only` makes the driver itself refuse non-SELECT before the statement reaches the server.
+3. **`materialize_dash_artifact` rejects malformed statements** before mapepire ever sees them: must begin with a write verb, must qualify the target with `DASHWORK.`, must not write to `DASHDATA`. The same patterns the postgres `_PUBLIC_WRITE_RE` enforces in the original `dash`, ported to IBM i naming.
 
-The Engineer's one and only write surface is `materialize_dash_artifact(sql)`. Reads — for both agents — go through the MCP server's `run-sql-query`, `describe-table`, `list-usable-tables`, plus a small curated set of metric-specific tools (`monthly_mrr`, `churn_by_cohort`, `top_at_risk_customers`, `ticket_satisfaction_summary`, `revenue_by_industry`).
+Both runtime profiles ship with `INLMNU(*SIGNOFF)` and `LMTCPB(*YES)` so they're service-only — no interactive 5250 sign-on, no CL entry, even if their passwords leak.
+
+### 4. Interface Engineering
+
+One agent definition, multiple surfaces. The Dash team is reachable via the AgentOS web UI, REST API (FastAPI on `localhost:8001`), the terminal (`python -m dash`), and Slack threads. Each surface has its own identity system: a Slack user maps to a session via thread timestamps, the API uses JWT-backed auth, the CLI runs as the local user.
+
+### 5. Infrastructure Engineering
+
+Dockerfile, Docker Compose, one-command deployment, scheduled tasks for proactive behavior. The infrastructure layer is boring on purpose. 95% of running an agent is identical to running any other service. Three containers, one network, lazy IBM i connections — the runtime stack stops at the compose boundary.
 
 ---
 
