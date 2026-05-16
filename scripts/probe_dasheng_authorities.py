@@ -70,15 +70,13 @@ def probes(source_lib: str, dash_lib: str) -> list[Probe]:
         ),
         Probe(
             f"List {source_lib} tables",
-            f"SELECT TABLE_NAME FROM QSYS2.SYSTABLES "
-            f"WHERE TABLE_SCHEMA = '{source_lib}' FETCH FIRST 1 ROW ONLY",
+            f"SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = '{source_lib}' FETCH FIRST 1 ROW ONLY",
             "allow",
         ),
         # ── reads on DASHWORK — DASHENG owns it, all should succeed ────────
         Probe(
             f"List {dash_lib} tables",
-            f"SELECT TABLE_NAME FROM QSYS2.SYSTABLES "
-            f"WHERE TABLE_SCHEMA = '{dash_lib}' FETCH FIRST 1 ROW ONLY",
+            f"SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = '{dash_lib}' FETCH FIRST 1 ROW ONLY",
             "allow",
         ),
         # ── writes on DASHDATA — must all be denied by OS authority ────────
@@ -161,8 +159,8 @@ def probes(source_lib: str, dash_lib: str) -> list[Probe]:
 # ---------------------------------------------------------------------------
 @dataclass
 class Outcome:
-    ok: bool      # did the statement complete without error?
-    detail: str   # short OK or trimmed error message
+    ok: bool  # did the statement complete without error?
+    detail: str  # short OK or trimmed error message
 
 
 def run_probe(job: SQLJob, probe: Probe) -> Outcome:
@@ -181,7 +179,7 @@ def _short(msg: str) -> str:
         start = msg.index("[SQL")
         end = msg.find(".", start)
         if end != -1:
-            return msg[start:end + 1].strip()
+            return msg[start : end + 1].strip()
     if msg.startswith("Failed to run query: "):
         msg = msg[len("Failed to run query: ") :]
     return msg[:110] + ("…" if len(msg) > 110 else "")

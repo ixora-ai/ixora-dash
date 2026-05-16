@@ -12,9 +12,7 @@ class AssertDashWritePassingTests(unittest.TestCase):
     """Statements that must be accepted by the guard."""
 
     def test_create_view_in_dashwork_from_dashdata(self) -> None:
-        assert_dash_write(
-            "CREATE VIEW DASHWORK.X AS SELECT * FROM DASHDATA.CUSTOMERS"
-        )
+        assert_dash_write("CREATE VIEW DASHWORK.X AS SELECT * FROM DASHDATA.CUSTOMERS")
 
     def test_drop_qualified_in_dashwork(self) -> None:
         assert_dash_write("DROP TABLE DASHWORK.X")
@@ -27,23 +25,16 @@ class AssertDashWritePassingTests(unittest.TestCase):
         )
 
     def test_insert_into_dashwork_selecting_from_dashdata(self) -> None:
-        assert_dash_write(
-            "INSERT INTO DASHWORK.SUMMARY SELECT * FROM DASHDATA.CUSTOMERS"
-        )
+        assert_dash_write("INSERT INTO DASHWORK.SUMMARY SELECT * FROM DASHDATA.CUSTOMERS")
 
     def test_cte_then_insert_into_dashwork(self) -> None:
-        assert_dash_write(
-            "WITH src AS (SELECT * FROM DASHDATA.CUSTOMERS) "
-            "INSERT INTO DASHWORK.X SELECT * FROM src"
-        )
+        assert_dash_write("WITH src AS (SELECT * FROM DASHDATA.CUSTOMERS) INSERT INTO DASHWORK.X SELECT * FROM src")
 
     def test_alter_table_in_dashwork(self) -> None:
         assert_dash_write("ALTER TABLE DASHWORK.SUMMARY ADD COLUMN NOTE VARCHAR(64)")
 
     def test_create_index_in_dashwork(self) -> None:
-        assert_dash_write(
-            "CREATE INDEX DASHWORK.IDX_SUMMARY_DATE ON DASHWORK.SUMMARY (REPORT_DATE)"
-        )
+        assert_dash_write("CREATE INDEX DASHWORK.IDX_SUMMARY_DATE ON DASHWORK.SUMMARY (REPORT_DATE)")
 
     def test_case_insensitive_lower_case_dashwork(self) -> None:
         assert_dash_write("create view dashwork.x as select 1 from dashdata.customers")
@@ -78,9 +69,7 @@ class AssertDashWriteRejectingTests(unittest.TestCase):
         self.assertIn(SOURCE_LIB, msg)
 
     def test_update_dashdata_is_rejected(self) -> None:
-        msg = self._assert_rejects(
-            "UPDATE DASHDATA.CUSTOMERS SET STATUS='X' WHERE CUSTOMER_ID=1"
-        )
+        msg = self._assert_rejects("UPDATE DASHDATA.CUSTOMERS SET STATUS='X' WHERE CUSTOMER_ID=1")
         self.assertIn(SOURCE_LIB, msg)
 
     def test_truncate_unqualified_is_rejected(self) -> None:
@@ -90,9 +79,7 @@ class AssertDashWriteRejectingTests(unittest.TestCase):
     def test_select_with_cte_is_rejected(self) -> None:
         # A CTE wrapping a SELECT is still a read — the leading WITH must
         # be followed by a write verb after the closing paren.
-        msg = self._assert_rejects(
-            "WITH src AS (SELECT * FROM DASHDATA.CUSTOMERS) SELECT * FROM src"
-        )
+        msg = self._assert_rejects("WITH src AS (SELECT * FROM DASHDATA.CUSTOMERS) SELECT * FROM src")
         self.assertIn("write statements", msg)
 
     def test_empty_statement_is_rejected(self) -> None:

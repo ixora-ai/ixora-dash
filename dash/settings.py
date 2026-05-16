@@ -32,6 +32,7 @@ def default_model() -> Any:
     same model object is reused across agents/teams."""
     return _agno_get_model(model=getenv("DEFAULT_MODEL_ID", DEFAULT_MODEL_ID))
 
+
 # Slack
 SLACK_TOKEN = getenv("SLACK_TOKEN", "")
 SLACK_SIGNING_SECRET = getenv("SLACK_SIGNING_SECRET", "")

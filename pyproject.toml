@@ -45,7 +45,7 @@ plugins = ["pydantic.mypy"]
 exclude = [".venv*"]
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*", "agno.*", "pandas.*", "httpx.*", "openai.*", "slack_sdk.*", "sqlalchemy.*"]
+module = ["pgvector.*", "agno.*", "pandas.*", "httpx.*", "openai.*", "slack_sdk.*", "sqlalchemy.*", "mapepire_python.*"]
 ignore_missing_imports = true
 
 [tool.uv.pip]

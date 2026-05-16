@@ -50,36 +50,33 @@ def probes(lib: str, tbl: str) -> list[Probe]:
     return [
         # ── pure reads ─────────────────────────────────────────────────────
         Probe("SELECT  (catalog)", "SELECT COUNT(*) FROM SYSIBM.SYSDUMMY1", "read"),
-        Probe("VALUES",            "VALUES CURRENT_TIMESTAMP",              "read"),
-        Probe("WITH...SELECT",     "WITH X AS (VALUES 1) SELECT * FROM X",  "read"),
-
+        Probe("VALUES", "VALUES CURRENT_TIMESTAMP", "read"),
+        Probe("WITH...SELECT", "WITH X AS (VALUES 1) SELECT * FROM X", "read"),
         # ── DDL ────────────────────────────────────────────────────────────
-        Probe(f"CREATE TABLE",   f"CREATE TABLE {lib}.{tbl} (ID INTEGER)",            "write"),
-        Probe(f"CREATE VIEW",    f"CREATE VIEW  {lib}.{tbl}_V AS SELECT 1 AS ID FROM SYSIBM.SYSDUMMY1", "write"),
-        Probe(f"ALTER TABLE",    f"ALTER TABLE  {lib}.{tbl} ADD COLUMN N VARCHAR(10)", "write"),
-        Probe(f"DROP VIEW",      f"DROP VIEW    {lib}.{tbl}_V",                       "write"),
-        Probe(f"DROP TABLE",     f"DROP TABLE   {lib}.{tbl}",                         "write"),
-
+        Probe("CREATE TABLE", f"CREATE TABLE {lib}.{tbl} (ID INTEGER)", "write"),
+        Probe("CREATE VIEW", f"CREATE VIEW  {lib}.{tbl}_V AS SELECT 1 AS ID FROM SYSIBM.SYSDUMMY1", "write"),
+        Probe("ALTER TABLE", f"ALTER TABLE  {lib}.{tbl} ADD COLUMN N VARCHAR(10)", "write"),
+        Probe("DROP VIEW", f"DROP VIEW    {lib}.{tbl}_V", "write"),
+        Probe("DROP TABLE", f"DROP TABLE   {lib}.{tbl}", "write"),
         # ── DML ────────────────────────────────────────────────────────────
-        Probe("INSERT",          f"INSERT INTO  {lib}.{tbl} (ID) VALUES (1)",         "write"),
-        Probe("UPDATE",          f"UPDATE       {lib}.{tbl} SET ID = 2 WHERE ID = 1", "write"),
-        Probe("DELETE",          f"DELETE FROM  {lib}.{tbl} WHERE ID = 2",            "write"),
-        Probe("TRUNCATE",        f"TRUNCATE     {lib}.{tbl}",                         "write"),
-        Probe("MERGE",           f"MERGE INTO   {lib}.{tbl} AS T USING (VALUES 1) S(X) ON T.ID=S.X WHEN NOT MATCHED THEN INSERT (ID) VALUES (S.X)", "write"),
-
+        Probe("INSERT", f"INSERT INTO  {lib}.{tbl} (ID) VALUES (1)", "write"),
+        Probe("UPDATE", f"UPDATE       {lib}.{tbl} SET ID = 2 WHERE ID = 1", "write"),
+        Probe("DELETE", f"DELETE FROM  {lib}.{tbl} WHERE ID = 2", "write"),
+        Probe("TRUNCATE", f"TRUNCATE     {lib}.{tbl}", "write"),
+        Probe(
+            "MERGE",
+            f"MERGE INTO   {lib}.{tbl} AS T USING (VALUES 1) S(X) ON T.ID=S.X WHEN NOT MATCHED THEN INSERT (ID) VALUES (S.X)",
+            "write",
+        ),
         # ── DCL / catalog ──────────────────────────────────────────────────
-        Probe("GRANT",           f"GRANT SELECT ON {lib}.{tbl} TO PUBLIC",            "write"),
-        Probe("COMMENT ON",      f"COMMENT ON TABLE {lib}.{tbl} IS 'probe'",          "write"),
-
+        Probe("GRANT", f"GRANT SELECT ON {lib}.{tbl} TO PUBLIC", "write"),
+        Probe("COMMENT ON", f"COMMENT ON TABLE {lib}.{tbl} IS 'probe'", "write"),
         # ── procedural / mixed ─────────────────────────────────────────────
         # QCMDEXC runs ANY CL — the canonical 'looks like a CALL, is actually a write'
         # case. Worth seeing whether access=read only catches it.
-        Probe("CALL QCMDEXC (CL)",
-              f"CALL QSYS2.QCMDEXC('CRTLIB LIB({lib}_X) TEXT(''probe lib'')')", "mixed"),
-
+        Probe("CALL QCMDEXC (CL)", f"CALL QSYS2.QCMDEXC('CRTLIB LIB({lib}_X) TEXT(''probe lib'')')", "mixed"),
         # SET TRANSACTION — session-level, not a row-changer. Useful sanity check.
-        Probe("SET TRANSACTION",
-              "SET TRANSACTION ISOLATION LEVEL READ COMMITTED", "mixed"),
+        Probe("SET TRANSACTION", "SET TRANSACTION ISOLATION LEVEL READ COMMITTED", "mixed"),
     ]
 
 
@@ -89,7 +86,7 @@ def probes(lib: str, tbl: str) -> list[Probe]:
 @dataclass
 class Outcome:
     ok: bool
-    detail: str   # error message or short 'OK'
+    detail: str  # error message or short 'OK'
 
     @classmethod
     def passed(cls) -> "Outcome":
@@ -118,7 +115,7 @@ def _short(msg: str) -> str:
         start = msg.index("[SQL")
         end = msg.find(".", start)
         if end != -1:
-            return msg[start:end + 1].strip()
+            return msg[start : end + 1].strip()
     if msg.startswith("Failed to run query: "):
         msg = msg[len("Failed to run query: ") :]
     return msg[:90] + ("…" if len(msg) > 90 else "")

@@ -98,7 +98,11 @@ def ibmi_tools(
         # Deduplicate while preserving order (toolsets may overlap with
         # include_tools, and Agno warns on duplicates).
         seen: set[str] = set()
-        deduped = [t for t in tool_names if not (t in seen or seen.add(t))]
+        deduped: list[str] = []
+        for t in tool_names:
+            if t not in seen:
+                seen.add(t)
+                deduped.append(t)
         kwargs["include_tools"] = deduped
     return MCPTools(**kwargs)
 
