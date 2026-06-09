@@ -9,6 +9,7 @@ from os import getenv
 from typing import Any
 
 from agno.learn import LearnedKnowledgeConfig, LearningMachine, LearningMode
+from agno.models.anthropic import Claude
 from agno.models.utils import get_model as _agno_get_model
 
 from db import create_knowledge, get_postgres_db
@@ -27,10 +28,21 @@ agent_db = get_postgres_db()
 DEFAULT_MODEL_ID = "anthropic:claude-sonnet-4-6"
 
 
+# Agno's Claude wrapper defaults max_tokens=8192. With Engineer-sized system
+# prompts (12-15K input tokens) the first delegation in a turn was burning the
+# whole output budget and returning {"messages": []}, which the team leader
+# interpreted as a silent failure and retried. Lift the cap for Anthropic
+# models so the model has room to actually finish a response.
+CLAUDE_MAX_TOKENS = 32000
+
+
 def default_model() -> Any:
     """Fresh model instance per agent — avoids shared-state footguns when the
     same model object is reused across agents/teams."""
-    return _agno_get_model(model=getenv("DEFAULT_MODEL_ID", DEFAULT_MODEL_ID))
+    model = _agno_get_model(model=getenv("DEFAULT_MODEL_ID", DEFAULT_MODEL_ID))
+    if isinstance(model, Claude):
+        model.max_tokens = CLAUDE_MAX_TOKENS
+    return model
 
 
 # Slack
