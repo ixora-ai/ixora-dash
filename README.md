@@ -25,13 +25,31 @@ The leader (`dash`) has no tools of its own. It decides which member answers, sp
 
 ## What you need
 
-- An Ixora 1.1 instance that you can reach, with a model provider configured.
+- An Ixora 1.1 instance that you can reach, with a model provider configured. If you do not have one, [set up Ixora](#set-up-ixora) first.
 - The `ixora` CLI, signed in to that instance.
 - Docker or Podman with compose, on the machine that runs the instance. The two database containers join the instance's compose network.
 - Python 3.10 or later, which runs the data generator and the context loader. Both use only the standard library, and the loader runs `mongosh` inside the MongoDB container, so the host needs no MongoDB tools.
 - A clone of this repository. Run every command below from its root.
 
-## Set it up
+## Set up Ixora
+
+Dash needs a running Ixora instance. The quickest way to get one on your machine is to paste this prompt into a coding agent, such as Claude Code, IBM Bob or Cursor:
+
+```text
+Set up Ixora on this machine. Download
+https://github.com/ixora-ai/ixora/releases/latest/download/setup.md
+with curl, read the whole file, and follow it exactly.
+```
+
+The agent installs the `ixora` CLI, downloads the latest release into `~/ixora` and starts the instance. It then gives you the commands that create the admin user and sign the CLI in, so you type the admin password yourself. The [installation guide](https://ixora-docs.mintlify.app/home/installation) covers the other ways to install.
+
+After that, store a key for a model provider, because the agents need a model to run. The [quickstart](https://ixora-docs.mintlify.app/home/quickstart) shows how to choose a model.
+
+```bash
+ixora models providers add anthropic
+```
+
+## Set up Dash
 
 1. Copy `example.env` to `.env` and choose six passwords: for each database, one for its superuser and one for each of the two logins the agents use. Use only letters, digits and `-._~` in the two MongoDB login passwords, because the connections carry them inside a MongoDB URI. `.env` is ignored by git.
 
