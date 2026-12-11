@@ -9,11 +9,18 @@
 # network, so it reaches only the server that the container runs after its
 # first start; the temporary server of that first start listens on 127.0.0.1.
 # The root password stays in the container: mongosh reads it from the
-# container's own environment. Environment: COMPOSE (default "docker compose").
+# container's own environment. Environment (from .env or the shell): COMPOSE
+# (default "docker compose"), and the passwords compose.yaml requires.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
 read -r -a compose <<<"${COMPOSE:-docker compose}"
 
 # shellcheck disable=SC2016  # expanded by the shell in the container
