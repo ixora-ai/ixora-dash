@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/team-manifest.v3.schema.json
+apiVersion: ixora/v3
+kind: Team
+id: dash
+name: Dash
+description: The Acme Analytics data team. A leader routes each question to the Analyst (answers with SQL) or the Engineer (builds views in the dash schema) and combines their answers.
+instructions: { file: instructions.md }
+mode: coordinate
+# Applied ixora/v3 agents. Each apply pins both at their current versions, so
+# apply this file again after you apply either agent.
+members:
+  - dash-analyst
+  - dash-engineer

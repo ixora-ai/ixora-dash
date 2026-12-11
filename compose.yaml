@@ -1,143 +1,66 @@
-# =============================================================================
-# ixora-dash — local dev stack
-# =============================================================================
+# The two databases of dash, both local containers on the network of your
+# Ixora instance:
 #
-# Three services:
-#   agentos-db        Postgres + pgvector — AgentOS infra (sessions, traces,
-#                     learning, knowledge embeddings). No business data.
-#   ibmi-mcp-server   IBM i tools server — exposes tools/*.yaml over MCP.
-#                     Reads DASHDATA/DASHWORK as the DASHMCP profile
-#                     (access=read only at the JDBC layer).
-#   dash-api          FastAPI app running the Dash team (Leader + Analyst
-#                     + Engineer). Engineer connects to IBM i directly as
-#                     DASHENG to write DASHWORK artifacts.
+#   dash-pg     Postgres 17, database acme: the Acme Analytics data.
+#   dash-mongo  MongoDB 8 Community, database dash: the context the agents
+#               read, the queries the Analyst saves and the Engineer's view
+#               notes.
 #
-# Usage:
-#   docker compose up -d        # default stack
-#   docker compose down         # stop everything
+# The instance reaches them as dash-pg:5432 and dash-mongo:27017. The release
+# compose file of Ixora names its network ixora_default; set IXORA_NETWORK when
+# yours has another name (docker network ls). No port is published on the host.
 #
-# =============================================================================
+# The passwords come from .env next to this file (see example.env); compose
+# refuses to start without them. scripts/setup.sh loads the data, creates the
+# logins and loads the context after the containers are up.
+name: ixora-dash
 
 services:
-  agentos-db:
-    image: agnohq/pgvector:18
-    container_name: ixora-dash-db
-    restart: unless-stopped
+  dash-pg:
+    image: postgres:17
+    container_name: dash-pg
     environment:
-      POSTGRES_USER: ${DB_USER:-ai}
-      POSTGRES_PASSWORD: ${DB_PASS:-ai}
-      POSTGRES_DB: ${DB_DATABASE:-ai}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DASH_PG_ADMIN_PASSWORD:?set DASH_PG_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: acme
+      # Read by scripts/roles.sql (\getenv) when setup runs it in the container.
+      DASH_RO_PASSWORD: ${DASH_RO_PASSWORD:?set DASH_RO_PASSWORD in .env}
+      DASH_ENG_PASSWORD: ${DASH_ENG_PASSWORD:?set DASH_ENG_PASSWORD in .env}
     volumes:
-      - pgdata:/var/lib/postgresql
-    ports:
-      - "${DB_PORT:-5433}:5432"
-    networks:
-      - dash
-
-  ibmi-mcp-server:
-    image: ghcr.io/ibm/ibmi-mcp-server:${MCP_SERVER_VERSION:-v0.5.1}
-    container_name: ixora-dash-mcp
-    restart: unless-stopped
-    # Intentionally no `ports:` — the MCP server is reachable only from
-    # other services on the `dash` network (e.g. dash-api via
-    # http://ibmi-mcp-server:3010/mcp). Exposing it to the host would let
-    # arbitrary local processes hit IBM i through the DASHMCP profile.
-    environment:
-      # IBM i target — the MCP server uses the DASHMCP read-only profile.
-      # NOTE: lowercase `i` in `DB2i_*` is required — the MCP server's
-      # IBMiConnectionPool reads these env names verbatim. Uppercase
-      # `DB2I_*` works for YAML ${VAR} substitution but is invisible to
-      # the connection pool, so default tools (execute_sql, validate_query)
-      # would fail with "Db2i configuration not found".
-      DB2i_HOST: ${DB2I_HOST}
-      DB2i_USER: ${DASH_IBMI_MCP_USER:-DASHMCP}
-      DB2i_PASS: ${DASH_IBMI_MCP_PASS}
-      DB2i_PORT: ${DB2I_PORT:-8076}
-      DB2i_JDBC_OPTIONS: "naming=system;libraries=DASHDATA,DASHWORK;access=read only"
-      # Also expose under DB2I_* so YAML ${DB2I_*} substitution in tools/*.yaml
-      # still resolves — the YAML loader uses uppercase-style lookup.
-      DB2I_HOST: ${DB2I_HOST}
-      DB2I_USER: ${DASH_IBMI_MCP_USER:-DASHMCP}
-      DB2I_PASS: ${DASH_IBMI_MCP_PASS}
-      DB2I_PORT: ${DB2I_PORT:-8076}
-      # Transport
-      MCP_TRANSPORT_TYPE: http
-      MCP_HTTP_PORT: "3010"
-      MCP_HTTP_HOST: 0.0.0.0
-      # Tools / YAML pickup
-      TOOLS_YAML_PATH: /usr/src/app/tools
-      IBMI_ENABLE_DEFAULT_TOOLS: "true"
-      YAML_AUTO_RELOAD: "true"
-    volumes:
-      - ./tools:/usr/src/app/tools:rw
+      - dash-pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3010/healthz').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})\""]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d acme"]
       interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 3s
-    networks:
-      - dash
+      retries: 30
+      start_period: 20s
+    networks: [ixora]
 
-  dash-api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: ${IMAGE_NAME:-ixora-dash}:${IMAGE_TAG:-latest}
-    container_name: ixora-dash-api
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-    restart: unless-stopped
-    ports:
-      - "${API_HOST_PORT:-8001}:8000"
-    volumes:
-      - .:/app
+  dash-mongo:
+    image: mongo:8
+    container_name: dash-mongo
     environment:
-      # Runtime
-      - RUNTIME_ENV=dev
-      - AGNO_DEBUG=True
-      - AGENTOS_URL=http://127.0.0.1:8000
-      - PYTHONPATH=/app
-      - WAIT_FOR_DB=True
-      # Model
-      - DEFAULT_MODEL_ID=${DEFAULT_MODEL_ID:-anthropic:claude-sonnet-4-6}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      # Postgres (AgentOS infra)
-      - DB_HOST=agentos-db
-      - DB_PORT=5432
-      - DB_USER=${DB_USER:-ai}
-      - DB_PASS=${DB_PASS:-ai}
-      - DB_DATABASE=${DB_DATABASE:-ai}
-      # MCP server
-      - MCP_URL=http://ibmi-mcp-server:3010/mcp
-      # IBM i — Engineer profile (direct writes to DASHWORK)
-      - DB2I_HOST=${DB2I_HOST}
-      - DB2I_PORT=${DB2I_PORT:-8076}
-      - DASH_IBMI_ENG_USER=${DASH_IBMI_ENG_USER}
-      - DASH_IBMI_ENG_PASS=${DASH_IBMI_ENG_PASS}
-      - DASH_IBMI_MCP_USER=${DASH_IBMI_MCP_USER:-DASHMCP}
-      - DASH_IBMI_MCP_PASS=${DASH_IBMI_MCP_PASS}
-      - DASH_IBMI_SOURCE_LIB=${DASH_IBMI_SOURCE_LIB:-DASHDATA}
-      - DASH_IBMI_DASH_LIB=${DASH_IBMI_DASH_LIB:-DASHWORK}
-      # IBM i admin profile — only consumed by scripts/ibmi_provision.py and
-      # scripts/load_ibmi_data.py when run inside this container (e.g.
-      # docker exec ixora-dash-api python scripts/ibmi_provision.py).
-      # Never read by the agent at runtime.
-      - DB2I_ADMIN_USER=${DB2I_ADMIN_USER}
-      - DB2I_ADMIN_PASS=${DB2I_ADMIN_PASS}
-      # Slack (optional)
-      - SLACK_TOKEN=${SLACK_TOKEN:-}
-      - SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET:-}
-    depends_on:
-      agentos-db:
-        condition: service_started
-      ibmi-mcp-server:
-        condition: service_healthy
-    networks:
-      - dash
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${DASH_MONGO_ADMIN_PASSWORD:?set DASH_MONGO_ADMIN_PASSWORD in .env}
+      # Read by scripts/mongo_logins.js (process.env) when setup runs it in
+      # the container.
+      DASH_CTX_RO_PASSWORD: ${DASH_CTX_RO_PASSWORD:?set DASH_CTX_RO_PASSWORD in .env}
+      DASH_CTX_RW_PASSWORD: ${DASH_CTX_RW_PASSWORD:?set DASH_CTX_RW_PASSWORD in .env}
+    volumes:
+      - dash-mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks: [ixora]
 
 networks:
-  dash:
+  ixora:
+    name: ${IXORA_NETWORK:-ixora_default}
+    external: true
 
 volumes:
-  pgdata:
+  dash-pg:
+  dash-mongo:
