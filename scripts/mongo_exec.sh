@@ -28,8 +28,8 @@ read -r -a compose <<<"${COMPOSE:-docker compose}"
   f=$(mktemp --suffix=.js) || exit 1
   cat >"$f" &&
     mongosh --quiet --norc \
-      --username "$MONGO_INITDB_ROOT_USERNAME" \
-      --password "$MONGO_INITDB_ROOT_PASSWORD" \
+      --username="$MONGO_INITDB_ROOT_USERNAME" \
+      --password="$MONGO_INITDB_ROOT_PASSWORD" \
       --authenticationDatabase admin \
       mongodb://dash-mongo:27017/dash "$f"
   status=$?

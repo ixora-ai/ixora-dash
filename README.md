@@ -185,7 +185,7 @@ The script deletes the team, the two agents, the skill and the four connections,
 ## Limits
 
 - Every `execute_sql` call of the Engineer pauses for approval, including the `SELECT` it runs to check a view. Its list tools and the context tools do not pause, so it explores with those first.
-- The pause depends on the agent's approval mode. When an admin sets the instance default, or an agent's own mode, to `bypass` (`ixora agents set-approval`), the Engineer's statements and both save tools run without a pause, and only the database grants limit them.
+- The pause depends on the agent's approval mode. When an admin sets the instance default, or an agent's own mode, to `bypass` (`ixora agents set-approval`), the Engineer's statements and both save tools run without a pause, and only the database grants limit them. `ixora agents call` also runs a tool at once and records no approval, so when the agent's owner or an admin calls `save_validated_query` or `record_view` that way, the save happens without a pause.
 - The context search matches words and their stems, not meaning. A question worded unlike the context ("money we lose" for churned MRR) finds less; the agents search again with the data's own words.
 - A saved query does not record who confirmed it, because MCP Toolbox passes no caller identity to a MongoDB tool; the save tools store only the values the model sends.
 - The learnings stay on the instance after `scripts/teardown.sh`. No agent tool or CLI command deletes a saved learned-knowledge entry; an admin can delete an entity fact with `ixora learnings delete <learning_id>`. The shared learning base is instance-wide: another agent with `learning: shared` reads and writes the same learnings.
