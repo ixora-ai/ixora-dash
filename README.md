@@ -1,8 +1,20 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dash-banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/dash-banner-light.svg">
+  <img src="assets/dash-banner-light.svg" alt="ixora dash: a self-learning data team on ixora" width="100%">
+</picture>
+
 # ixora-dash
 
 ixora-dash is [Agno's dash](https://github.com/agno-agi/dash), a self-learning data team, rebuilt for [Ixora](https://github.com/ixora-ai/ixora). It is not an application. It is a set of files that you apply to a running Ixora instance with the `ixora` CLI: two agent manifests, a team manifest, the context the agents read, a skill, and scripts that create and load two databases, Postgres for the company's data and MongoDB for the team's context.
 
 Everything runs locally in containers: your Ixora instance, the Postgres container `dash-pg` and the MongoDB container `dash-mongo`, all on one compose network. The only call that leaves your machine goes to the model, which means the chat model the instance runs and, when the agents save or search learnings, its embedding model (see [How the team learns](#how-the-team-learns)). The context search needs no embedding model. With a local model provider, nothing leaves the machine.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dash-architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/dash-architecture-light.svg">
+  <img src="assets/dash-architecture-light.svg" alt="A question goes to the dash leader, which routes it to the Analyst or the Engineer. Both read company data in Postgres and context in MongoDB." width="100%">
+</picture>
 
 The team answers questions about Acme Analytics, a fictional B2B SaaS company with two years of synthetic data on customers, subscriptions, plan changes, invoices, product usage and support tickets. A leader routes each question to one of two members:
 
