@@ -92,7 +92,7 @@ Before either agent writes new SQL, it searches the store with `search_content`,
 
 ```bash
 ixora filesystems files shared/dash
-ixora filesystems read shared/dash queries/mrr-by-plan.md
+ixora filesystems read shared/dash queries/churn-by-company-size.md
 ```
 
 Both agents also run with `learning: shared`. When an agent fixes an error or finds a trap in the data, it saves a learning to the instance's shared base, which both agents search. `ixora learnings list` shows them.

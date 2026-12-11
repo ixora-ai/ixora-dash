@@ -21,6 +21,7 @@ How Acme Analytics defines its metrics, and the rules every answer follows. Keyw
 - MRR counts only `status = 'active'` subscriptions, never `cancelled`, `upgraded` or `downgraded` rows.
 - A customer can have several subscription rows; an upgrade or downgrade closes one and opens the next. For history, use `started_at` and `ended_at` ranges.
 - Annual billing has a 10% discount: an annual invoice is `mrr * 12 * 0.9`. Revenue from invoices therefore differs from MRR × months. Say which one an answer uses.
+- An annual customer is first invoiced about a year after signup, so most annual subscriptions have no invoice in the data. Invoice-based metrics such as CLV understate annual customers; say so when you use them.
 - Compare churn by month, not over the whole history, when you compare plans or periods. January has a churn spike.
 - NRR above 100% means expansion outweighs contraction and churn.
 - Usage is sampled 3 to 5 days a month per customer, so usage totals are estimates; prefer averages.

@@ -31,17 +31,17 @@ Read a reference with `get_skill_reference` and the file name below. Read only w
 4. Write one SELECT. Name the columns (no `SELECT *`), qualify joined columns with table aliases, add `ORDER BY` to rankings and `LIMIT 50` unless the question needs every row. Anchor relative dates on the end of the data, never on `CURRENT_DATE`.
 5. Check the result before you answer. Do the numbers fit the scale in `overview.md` (about 900 customers, MRR around $250K)? Did a join multiply rows? Did a NULL drop rows you meant to keep? If the query failed or the result looks wrong, read the table reference again, fix the query and run it again. When you learn something non-obvious, such as a column trap or an error and its fix, save it with `save_learning`.
 6. Answer with the insight, the numbers behind it and any caveat the rules require (sampled usage, unrated tickets, the data's end date). Show the SQL you ran.
-7. Offer to save the query when it answers a question someone is likely to ask again. Save it only after the person says the answer is right.
+7. Offer to save the query when it answers a question someone is likely to ask again and you wrote the SQL yourself for `execute_sql`. An answer from a fixed tool needs no saved query, because the tool is already there. Save it only after the person says the answer is right.
 
 ## Save a confirmed query (Analyst)
 
-Write the file `queries/<slug>.md` with `write_file`, where the slug is a few lowercase words joined by hyphens, such as `queries/mrr-by-plan.md`. Search first: when a file for the same question exists, update it instead of adding a second one. Use this layout, so a later search finds it by its words:
+Write the file `queries/<slug>.md` with `write_file`, where the slug is a few lowercase words joined by hyphens, such as `queries/churn-by-company-size.md`. Search first: when a file for the same question exists, update it instead of adding a second one. Use this layout, so a later search finds it by its words:
 
 ````markdown
 # <The question, as the person asked it>
 
 Keywords: <the tables, the metric names and other words someone might search for>
-Confirmed by: <the person> on <date>
+Confirmed by: <the person>
 
 ```sql
 <the exact SQL that produced the confirmed answer>

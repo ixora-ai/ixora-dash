@@ -22,7 +22,8 @@ One row per invoice: amount, payment status and billing period. Keywords: invoic
 - Monthly billing: one invoice a month with `amount = mrr`. Annual billing: one invoice a year, in the month of the signup anniversary, with `amount = mrr * 12 * 0.9` (a 10% annual discount). So summing `amount` by month spikes in anniversary months and does not equal MRR.
 - Collected revenue is `SUM(amount) WHERE status = 'paid'`; billed revenue includes every status.
 - Days to pay: `paid_at - issued_at`, between 0 and 5 days.
-- No invoice is issued in a customer's signup month.
+- No invoice is issued in a customer's signup month. Because annual invoices fall only on the signup anniversary, an annual customer's first invoice comes about 12 months after signup: most annual subscriptions (about 280 of 345 with the default seed) have no invoice at all, including every annual customer who signed up in 2025. Invoice totals therefore understate annual revenue; use `subscriptions.mrr` for revenue by billing cycle and say why.
+- The anniversary is the customer's signup month, also for a subscription that replaced the first one after an upgrade or downgrade.
 
 ## Example
 

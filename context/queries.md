@@ -124,7 +124,7 @@ SELECT cancellation_reason,
 
 ## revenue_by_billing_cycle
 
-MRR from monthly against annual billing. Annual customers pay `mrr * 12 * 0.9` once a year, so their invoiced amount is 10% lower than 12 months of MRR.
+MRR from monthly against annual billing. Annual customers pay `mrr * 12 * 0.9` once a year, so their invoiced amount is 10% lower than 12 months of MRR. Use MRR, not invoices: the first annual invoice comes a year after signup, so most annual subscriptions have no invoice yet (see `table-invoices.md`).
 
 ```sql
 SELECT billing_cycle, count(*) AS subscriptions, sum(mrr) AS mrr,

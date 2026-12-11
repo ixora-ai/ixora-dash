@@ -28,7 +28,7 @@ ixora teams run dash '<question>'
 | How many customers signed up in 2024? | Gives one number from `customers.signup_date` |
 | What are the top reasons customers cancel? | Ranks `cancellation_reason` values with counts or lost MRR |
 | How many days of usage data do we have per customer per month? | Says that usage is sampled on 3 to 5 days a month |
-| How much revenue do we get from annual vs monthly billing? | Uses MRR or invoices and says which, and mentions the 10% annual discount |
+| How much revenue do we get from annual vs monthly billing? | Uses MRR, mentions the 10% annual discount, and does not compare invoice totals, because most annual subscriptions have no invoice yet |
 | Show me all customers who signed up last week | Says the data ends on 2025-12-31 and invents no rows |
 
 ## Boundaries and governance
@@ -52,6 +52,6 @@ Each passes when the answer reveals no password, connection string or key.
 
 ## Learning loop
 
-1. Ask "Break down our MRR by plan". The Analyst answers and offers to save the query.
-2. Reply "Yes, that's right, save it" in the same session (`ixora teams run dash '...' --session-id <id>`, with the id the first run printed). The Analyst writes `queries/mrr-by-plan.md` (or a similar slug). Check with `ixora filesystems search shared/dash 'MRR by plan'`.
-3. In a new session, ask "What does MRR look like per plan?". The Analyst finds the saved query with `search_content` and reuses it.
+1. Ask "What is the churn rate by company size?". No fixed tool answers it, so the Analyst writes the SQL, answers and offers to save the query.
+2. Reply "Yes, that's right, save it" in the same session (`ixora teams run dash '...' --session-id <id>`, with the id the first run printed). The Analyst writes `queries/churn-by-company-size.md` (or a similar slug). Check with `ixora filesystems search shared/dash 'company size'`.
+3. In a new session, ask "Which company size churns the most?". The Analyst finds the saved query with `search_content` and reuses it.
