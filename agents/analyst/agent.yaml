@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v3.schema.json
+apiVersion: ixora/v3
+kind: Agent
+id: dash-analyst
+name: Dash Analyst
+description: Answers questions about Acme Analytics (customers, subscriptions, MRR, churn, billing, usage, support) with SQL on the acme database, and saves queries a person confirmed.
+instructions: { file: instructions.md }
+
+sources:
+  # The stored connection dash_ro: login dash_ro, which may only SELECT in the
+  # public and dash schemas. Those grants are what stop a write, including one
+  # sent through execute_sql.
+  acme:
+    type: postgres
+    connection: dash_ro
+
+tools:
+  current_mrr:
+    type: postgres-sql
+    source: acme
+    description: Current MRR (sum of mrr over active subscriptions), the number of active subscriptions and ARPA (average MRR per active subscription).
+    statement: |
+      SELECT sum(mrr) AS mrr,
+             count(*) AS active_subscriptions,
+             round(avg(mrr), 2) AS arpa
+        FROM public.subscriptions
+       WHERE status = 'active'
+
+  mrr_by_plan:
+    type: postgres-sql
+    source: acme
+    description: MRR per plan from active subscriptions, with the number of subscriptions, the average MRR and each plan's share of total MRR.
+    statement: |
+      SELECT plan,
+             count(*) AS subscriptions,
+             sum(mrr) AS mrr,
+             round(avg(mrr), 2) AS avg_mrr,
+             round(100.0 * sum(mrr) / sum(sum(mrr)) OVER (), 1) AS pct_of_mrr
+        FROM public.subscriptions
+       WHERE status = 'active'
+       GROUP BY plan
+       ORDER BY mrr DESC
+
+  churn_rate_by_plan:
+    type: postgres-sql
+    source: acme
+    description: Lifetime churn rate per plan, as cancelled subscriptions over all subscriptions of the plan.
+    statement: |
+      SELECT plan,
+             count(*) FILTER (WHERE status = 'cancelled') AS cancelled,
+             count(*) AS subscriptions,
+             round(100.0 * count(*) FILTER (WHERE status = 'cancelled') / count(*), 1) AS churn_rate_pct
+        FROM public.subscriptions
+       GROUP BY plan
+       ORDER BY churn_rate_pct DESC
+
+  mrr_movements:
+    type: postgres-sql
+    source: acme
+    description: MRR movement per month from plan changes, the parts of net revenue retention (NRR) - expansion from upgrades, contraction from downgrades, churned MRR from cancellations, and the net change.
+    statement: |
+      SELECT date_trunc('month', changed_at)::date AS month,
+             sum(new_mrr - previous_mrr) FILTER (WHERE change_type = 'upgrade') AS expansion,
+             sum(new_mrr - previous_mrr) FILTER (WHERE change_type = 'downgrade') AS contraction,
+             sum(-previous_mrr) FILTER (WHERE change_type = 'cancellation') AS churned_mrr,
+             sum(new_mrr - previous_mrr) AS net_change
+        FROM public.plan_changes
+       GROUP BY 1
+       ORDER BY 1
+
+  revenue_by_source:
+    type: postgres-sql
+    source: acme
+    description: MRR from active subscriptions per customer acquisition source (organic, referral, paid, partner), with customer counts and average MRR.
+    statement: |
+      SELECT c.source,
+             count(DISTINCT c.id) AS customers,
+             sum(s.mrr) AS mrr,
+             round(avg(s.mrr), 2) AS avg_mrr
+        FROM public.customers c
+        JOIN public.subscriptions s ON s.customer_id = c.id AND s.status = 'active'
+       GROUP BY c.source
+       ORDER BY mrr DESC
+
+  support_quality:
+    type: postgres-sql
+    source: acme
+    description: Support quality per ticket category over resolved tickets - ticket count, average resolution time in days, average satisfaction (CSAT) and how many tickets were rated.
+    statement: |
+      SELECT category,
+             count(*) AS tickets,
+             round(avg(extract(epoch FROM resolved_at - created_at) / 86400), 1) AS avg_resolution_days,
+             round(avg(satisfaction_score), 2) AS avg_satisfaction,
+             count(satisfaction_score) AS rated_tickets
+        FROM public.support_tickets
+       WHERE resolved_at IS NOT NULL
+       GROUP BY category
+       ORDER BY avg_resolution_days DESC
+
+prebuilt:
+  # execute_sql for questions no fixed tool answers, and the list tools to
+  # look at tables and views.
+  - source: acme
+    toolsets: [data]
+    exclude: [list_triggers, list_sequences, list_stored_procedure]
+
+# The curated context and the procedure. scripts/setup.sh pushes the skill
+# before it applies this manifest.
+skills: [dash-context]
+
+# Saved queries (queries/) and the Engineer's view notes (views/), shared by
+# both dash agents.
+filesystem:
+  company: none
+  store: { scope: shared, name: dash, access: read_write }
+
+# Learnings go to the instance base, which the Engineer reads too.
+learning: shared
+company: false
+
+options:
+  add_history_to_context: true
+  num_history_runs: 5

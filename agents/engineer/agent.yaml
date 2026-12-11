@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v3.schema.json
+apiVersion: ixora/v3
+kind: Agent
+id: dash-engineer
+name: Dash Engineer
+description: Builds views and summary tables for Acme Analytics in the dash schema of the acme database, after a person approves each statement, and records each one for the Analyst.
+instructions: { file: instructions.md }
+
+sources:
+  # The stored connection dash_eng, added with --access read_write: login
+  # dash_eng, which owns the dash schema and may only SELECT in public. Those
+  # grants are what keep public unchanged; the approval step below is a
+  # second check, not the boundary.
+  acme:
+    type: postgres
+    connection: dash_eng
+
+prebuilt:
+  # The list tools run at once. Every execute_sql call pauses the run until a
+  # person approves it, reads included.
+  - source: acme
+    toolsets: [data]
+    exclude: [list_triggers, list_sequences, list_stored_procedure]
+    confirm: [execute_sql]
+
+skills: [dash-context]
+
+# Records each view under views/ in the store the Analyst searches.
+filesystem:
+  company: none
+  store: { scope: shared, name: dash, access: read_write }
+
+learning: shared
+company: false
+
+options:
+  add_history_to_context: true
+  num_history_runs: 5
