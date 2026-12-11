@@ -4,7 +4,7 @@ Acme Analytics is a fictional B2B SaaS company. Its Postgres database `acme` hol
 
 ## Time range
 
-The data starts on 2024-01-01 and ends on 2025-12-31. No row is dated after 2025-12-31. A question about "this month", "last week" or "the last 30 days" therefore means the end of the data, not today's date: anchor relative periods on the latest date in the table (for example `SELECT max(metric_date) FROM usage_metrics`), and say so in the answer. A query anchored on `CURRENT_DATE` returns nothing or nonsense.
+The data starts on 2024-01-01 and ends on 2025-12-31. No event starts after 2025-12-31; only a few payments (`invoices.paid_at`) and ticket resolutions (`support_tickets.resolved_at`) of late-December rows fall in the first days of January 2026. A question about "this month", "last week" or "the last 30 days" therefore means the end of the data, not today's date: anchor relative periods on the latest date in the table (for example `SELECT max(metric_date) FROM usage_metrics`), and say so in the answer. A query anchored on `CURRENT_DATE` returns nothing or nonsense.
 
 ## Schemas
 

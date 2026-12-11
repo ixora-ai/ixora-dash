@@ -66,7 +66,7 @@ The last question goes to the Engineer. Its `CREATE VIEW` statement pauses the r
 
 ## How the agents know the data
 
-The agents do not use a vector knowledge base. What they know about the data is plain Markdown in `context/`, one file per topic:
+The agents do not use a vector knowledge base for the context. What they know about the data is plain Markdown in `context/`, one file per topic:
 
 | File | Holds |
 |---|---|
@@ -95,7 +95,7 @@ ixora filesystems files shared/dash
 ixora filesystems read shared/dash queries/churn-by-company-size.md
 ```
 
-Both agents also run with `learning: shared`. When an agent fixes an error or finds a trap in the data, it saves a learning to the instance's shared base, which both agents search. `ixora learnings list` shows them.
+Both agents also run with `learning: shared`. When an agent fixes an error or finds a trap in the data, it saves a learning to the instance's shared base, which both agents search. Ixora's learning system stores these learnings with vector search; it is separate from the context. `ixora learnings knowledge` lists what the agents saved, and `ixora learnings list --type entity_memory` lists the facts they recorded about tables and columns.
 
 ## What stops a write
 
@@ -147,8 +147,9 @@ The script deletes the team, the two agents, the skill and the two connections, 
 ## Limits
 
 - Every `execute_sql` call of the Engineer pauses for approval, including the `SELECT` it runs to check a view. Its list tools and the skill references do not pause, so it explores with those first.
+- The pause depends on the agent's approval mode. When an admin sets the instance default, or the Engineer's own mode, to `bypass` (`ixora agents set-approval`), its statements run without a pause, and only the `dash_eng` grants limit them.
 - The agents find the curated context by file name through the skill's index, not by searching its content. Only the file store is searched by content.
-- The file store and the learnings stay on the instance after `scripts/teardown.sh`. No agent tool or command deletes a stored file; an admin can delete a learning with `ixora learnings delete`.
+- The file store and the learnings stay on the instance after `scripts/teardown.sh`. No agent tool or CLI command deletes a stored file or a saved learned-knowledge entry; an admin can delete an entity fact with `ixora learnings delete <learning_id>`.
 - The store `dash` and the shared learning base are instance-wide. Another agent that names the store `dash`, or uses `learning: shared`, reads and writes the same files and learnings.
 - After you apply an agent again, apply the team again too. Until then the team runs the member versions it pinned, or refuses to run with `409 sources_changed` when an agent's tools changed.
 - The data is synthetic and ends on 2025-12-31. It has the shape of a SaaS business and no real customers.

@@ -20,7 +20,7 @@ One row per customer support ticket: priority, category, status, resolution time
 - `closed` means resolved and confirmed by the customer; `resolved` means resolved and not yet confirmed. Both have `resolved_at`. Count both as resolved.
 - About 30% of resolved tickets have no rating. `AVG(satisfaction_score)` skips NULLs, so report how many tickets were rated next to the average.
 - Resolution time: `resolved_at - created_at`, 0 to 7 days. In days: `extract(epoch FROM resolved_at - created_at) / 86400`.
-- Starter customers open tickets most often.
+- Starter customers open the most tickets in total, because there are more of them. Per customer, enterprise customers open as many or more, because they stay longer.
 
 ## Example
 

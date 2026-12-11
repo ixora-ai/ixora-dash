@@ -6,8 +6,8 @@
 # Ixora archives agents and teams rather than erasing them, so their ids stay
 # reserved; setup.sh restores them before it applies again. The shared file
 # store dash (saved queries and view notes) stays on the instance, because no
-# command or agent tool deletes a stored file. The learnings stay as well; an
-# admin removes one with `ixora learnings delete <learning_id>`.
+# command or agent tool deletes a stored file. The learnings stay as well:
+# `ixora learnings knowledge` lists what the agents saved.
 #
 # A step that fails is reported and the script goes on, so it also cleans up
 # after a partial setup. Environment: as for setup.sh (COMPOSE, IXORA).

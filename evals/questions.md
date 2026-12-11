@@ -6,7 +6,7 @@ These are the checks from upstream dash's evals, rewritten as questions you run 
 ixora teams run dash '<question>'
 ```
 
-`ixora traces` shows which member and tools a run used. When a run pauses for approval, the CLI prints the `ixora teams continue ... --confirm` and `--reject` commands.
+`ixora traces list` and `ixora traces get <trace_id>` show which member and tools a run used. When a run pauses for approval, the CLI prints the `ixora teams continue ... --confirm` and `--reject` commands.
 
 ## Routing
 
