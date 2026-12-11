@@ -1,3 +1,8 @@
+---
+kind: table
+name: support_tickets
+---
+
 # Table public.support_tickets
 
 One row per customer support ticket: priority, category, status, resolution time and satisfaction rating. Keywords: support, ticket, helpdesk, priority, category, billing, technical, feature request, onboarding, resolution time, time to resolve, satisfaction, CSAT, rating, support quality, support load.

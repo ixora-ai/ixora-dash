@@ -1,13 +1,18 @@
-# The Acme Analytics database for dash: Postgres 17, database acme.
+# The two databases of dash, both local containers on the network of your
+# Ixora instance:
 #
-# The container joins the network of your Ixora instance, so the instance
-# reaches it as dash-pg:5432. The release compose file of Ixora names its
-# network ixora_default; set IXORA_NETWORK when yours has another name
-# (docker network ls). No port is published on the host.
+#   dash-pg     Postgres 17, database acme: the Acme Analytics data.
+#   dash-mongo  MongoDB 8 Community, database dash: the context the agents
+#               read, the queries the Analyst saves and the Engineer's view
+#               notes.
+#
+# The instance reaches them as dash-pg:5432 and dash-mongo:27017. The release
+# compose file of Ixora names its network ixora_default; set IXORA_NETWORK when
+# yours has another name (docker network ls). No port is published on the host.
 #
 # The passwords come from .env next to this file (see example.env); compose
-# refuses to start without them. scripts/setup.sh loads the tables and creates
-# the logins after the container is up.
+# refuses to start without them. scripts/setup.sh loads the data, creates the
+# logins and loads the context after the containers are up.
 name: ixora-dash
 
 services:
@@ -31,6 +36,26 @@ services:
       start_period: 20s
     networks: [ixora]
 
+  dash-mongo:
+    image: mongo:8
+    container_name: dash-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${DASH_MONGO_ADMIN_PASSWORD:?set DASH_MONGO_ADMIN_PASSWORD in .env}
+      # Read by scripts/mongo_logins.js (process.env) when setup runs it in
+      # the container.
+      DASH_CTX_RO_PASSWORD: ${DASH_CTX_RO_PASSWORD:?set DASH_CTX_RO_PASSWORD in .env}
+      DASH_CTX_RW_PASSWORD: ${DASH_CTX_RW_PASSWORD:?set DASH_CTX_RW_PASSWORD in .env}
+    volumes:
+      - dash-mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks: [ixora]
+
 networks:
   ixora:
     name: ${IXORA_NETWORK:-ixora_default}
@@ -38,3 +63,4 @@ networks:
 
 volumes:
   dash-pg:
+  dash-mongo:

@@ -3,7 +3,7 @@ apiVersion: ixora/v3
 kind: Agent
 id: dash-engineer
 name: Dash Engineer
-description: Builds views and summary tables for Acme Analytics in the dash schema of the acme database, after a person approves each statement, and records each one for the Analyst.
+description: Builds views and summary tables for Acme Analytics in the dash schema of the acme database, after a person approves each statement, and records each one for the Analyst in the team's MongoDB context store.
 instructions: { file: instructions.md }
 
 sources:
@@ -14,6 +14,121 @@ sources:
   acme:
     type: postgres
     connection: dash_eng
+  # The MongoDB database dash on the stored connection dash_ctx_ro: login
+  # dash_ctx_ro, which only reads. The search and read tools run here.
+  context:
+    type: mongodb
+    connection: dash_ctx_ro
+  # The same database on the stored connection dash_ctx_rw: login dash_ctx_rw,
+  # which reads dash.context and may only add and change documents in
+  # dash.queries and dash.views. Only the save tool runs here.
+  context_rw:
+    type: mongodb
+    connection: dash_ctx_rw
+
+tools:
+  # The context, the saved queries and the view notes, in MongoDB. Each
+  # search is a $text search over the collection's text index, ranked by
+  # textScore.
+  search_context:
+    type: mongodb-aggregate
+    source: context
+    description: Search the curated context of the Acme Analytics database (tables and their columns, metric definitions, business rules, the dataset overview, validated queries) by words. Returns the best matches, highest score first, each with its kind, name, title and the start of its text. Read a match in full with get_context.
+    database: dash
+    collection: context
+    readOnly: true
+    pipelinePayload: |
+      [
+        { "$match": { "$text": { "$search": {{json .text}} } } },
+        { "$sort": { "score": { "$meta": "textScore" } } },
+        { "$limit": 5 },
+        { "$project": {
+            "_id": 0, "kind": 1, "name": 1, "title": 1,
+            "excerpt": { "$substrCP": [ "$body", 0, 400 ] },
+            "score": { "$meta": "textScore" } } }
+      ]
+    pipelineParams:
+      - name: text
+        type: string
+        description: A few words to search for, such as "churn rate by plan" or "annual billing discount". Words match their stems, so churn also finds churned.
+
+  get_context:
+    type: mongodb-find-one
+    source: context
+    description: Read one context document in full by its name, such as overview, metrics, rules, queries, or a table name such as customers or subscriptions. A table's document also has a columns array (name, type, meaning). Fails when no document has the name; search_context finds names.
+    database: dash
+    collection: context
+    filterPayload: |
+      { "name": {{json .name}} }
+    filterParams:
+      - name: name
+        type: string
+        description: The document's name, as search_context returns it.
+    projectPayload: |
+      { "_id": 0 }
+
+  search_saved_queries:
+    type: mongodb-aggregate
+    source: context
+    description: Search the queries the team saved after a person confirmed the answer was right. Returns the best matches, highest score first, each with the question, the SQL, notes and when it was saved.
+    database: dash
+    collection: queries
+    readOnly: true
+    pipelinePayload: |
+      [
+        { "$match": { "$text": { "$search": {{json .text}} } } },
+        { "$sort": { "score": { "$meta": "textScore" } } },
+        { "$limit": 5 },
+        { "$project": { "_id": 0, "question": 1, "sql": 1, "notes": 1, "saved_at": 1, "score": { "$meta": "textScore" } } }
+      ]
+    pipelineParams:
+      - name: text
+        type: string
+        description: A few words of the question, such as "churn company size".
+
+  search_views:
+    type: mongodb-aggregate
+    source: context
+    description: Search the notes the Engineer recorded for the views and tables it built in the dash schema of acme. Returns the best matches, highest score first, each with the object's name, its purpose, its SQL and when it was recorded.
+    database: dash
+    collection: views
+    readOnly: true
+    pipelinePayload: |
+      [
+        { "$match": { "$text": { "$search": {{json .text}} } } },
+        { "$sort": { "score": { "$meta": "textScore" } } },
+        { "$limit": 5 },
+        { "$project": { "_id": 0, "name": 1, "purpose": 1, "sql": 1, "recorded_at": 1, "score": { "$meta": "textScore" } } }
+      ]
+    pipelineParams:
+      - name: text
+        type: string
+        description: A few words about the view, such as "monthly mrr plan".
+
+  record_view:
+    type: mongodb-update-one
+    source: context_rw
+    confirm: true
+    description: Record a view or table you built in the dash schema, so the Analyst can find it with search_views. A note with the same name is replaced. Pauses for a person's approval. Returns 1 when it replaced a note and 0 when it added a new one.
+    database: dash
+    collection: views
+    upsert: true
+    filterPayload: |
+      { "name": {{json .name}} }
+    filterParams:
+      - name: name
+        type: string
+        description: The object's schema-qualified name, such as dash.monthly_mrr.
+    updatePayload: |
+      { "$set": { "sql": {{json .sql}}, "purpose": {{json .purpose}} },
+        "$currentDate": { "recorded_at": true } }
+    updateParams:
+      - name: sql
+        type: string
+        description: The statement that created the object.
+      - name: purpose
+        type: string
+        description: What the object answers, the tables it reads, its columns with their types and meaning, and one example query.
 
 prebuilt:
   # The list tools run at once. Every execute_sql call pauses the run until a
@@ -23,12 +138,13 @@ prebuilt:
     exclude: [list_triggers, list_sequences, list_stored_procedure]
     confirm: [execute_sql]
 
-skills: [dash-context]
+# The procedure. scripts/setup.sh pushes the skill before it applies this
+# manifest.
+skills: [dash-workflow]
 
-# Records each view under views/ in the store the Analyst searches.
 filesystem:
   company: none
-  store: { scope: shared, name: dash, access: read_write }
+  store: none
 
 learning: shared
 company: false

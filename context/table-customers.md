@@ -1,3 +1,8 @@
+---
+kind: table
+name: customers
+---
+
 # Table public.customers
 
 One row per B2B customer account: company, industry, size segment, country, acquisition channel and lifecycle status. Keywords: customer, account, company, segment, industry, company size, country, geography, signup, cohort, acquisition source, channel, trial, churned.

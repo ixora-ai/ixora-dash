@@ -1,3 +1,8 @@
+---
+kind: table
+name: plan_changes
+---
+
 # Table public.plan_changes
 
 One row per plan change: an upgrade, a downgrade or a cancellation, with the MRR before and after. Keywords: plan change, upgrade, downgrade, cancellation, expansion, contraction, churn, MRR movement, net revenue retention, NRR, revenue waterfall, upgrade path.

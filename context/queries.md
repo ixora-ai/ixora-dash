@@ -1,3 +1,8 @@
+---
+kind: query
+name: queries
+---
+
 # Validated queries
 
 Queries that are known to give correct answers on the Acme Analytics data. Start from one of these when a question matches, and adapt it. The queries that the Analyst runs as fixed tools are listed first by tool name; the others are run with `execute_sql`. Keywords: example query, SQL, MRR trend, revenue trend, MRR by plan, churn by plan, cohort, retention, at-risk customers, churn risk, cancellation reasons, NRR, expansion, contraction, revenue by source, support quality.
@@ -124,7 +129,7 @@ SELECT cancellation_reason,
 
 ## revenue_by_billing_cycle
 
-MRR from monthly against annual billing. Annual customers pay `mrr * 12 * 0.9` once a year, so their invoiced amount is 10% lower than 12 months of MRR. Use MRR, not invoices: the first annual invoice comes a year after signup, so most annual subscriptions have no invoice yet (see `table-invoices.md`).
+MRR from monthly against annual billing. Annual customers pay `mrr * 12 * 0.9` once a year, so their invoiced amount is 10% lower than 12 months of MRR. Use MRR, not invoices: the first annual invoice comes a year after signup, so most annual subscriptions have no invoice yet (see the context document `invoices`).
 
 ```sql
 SELECT billing_cycle, count(*) AS subscriptions, sum(mrr) AS mrr,

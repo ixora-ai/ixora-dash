@@ -1,3 +1,8 @@
+---
+kind: table
+name: subscriptions
+---
+
 # Table public.subscriptions
 
 One row per subscription period of a customer: plan, MRR, seats, billing cycle and lifecycle. A customer can have several rows over time, because an upgrade or a downgrade closes the old row and opens a new one. Keywords: subscription, plan, tier, MRR, monthly recurring revenue, revenue, ARPA, seats, billing cycle, monthly, annual, active, cancelled, churn, cancellation reason, upgraded, downgraded.
@@ -23,7 +28,7 @@ One row per subscription period of a customer: plan, MRR, seats, billing cycle a
 - `ended_at IS NULL` and `status = 'active'` select the same rows. Use either.
 - Per-customer revenue: there is at most one active row per customer, so `SUM(mrr) WHERE status = 'active'` grouped by `customer_id` is safe. Summing all rows of a customer is wrong.
 - MRR at a past date: a row is active on day D when `started_at <= D` and (`ended_at IS NULL` or `ended_at > D`).
-- `mrr` is monthly even for annual billing. The annual invoice is `mrr * 12 * 0.9` (see `table-invoices.md`).
+- `mrr` is monthly even for annual billing. The annual invoice is `mrr * 12 * 0.9` (see the context document `invoices`).
 - Churn: `status = 'cancelled'` with `ended_at` as the churn date. `plan_changes` has the same events with `change_type = 'cancellation'`.
 
 ## Example

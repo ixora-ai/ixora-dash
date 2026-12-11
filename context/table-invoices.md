@@ -1,3 +1,8 @@
+---
+kind: table
+name: invoices
+---
+
 # Table public.invoices
 
 One row per invoice: amount, payment status and billing period. Keywords: invoice, billing, payment, paid, failed payment, pending, refunded, collected revenue, billed revenue, cash, payment failure rate, days to pay, annual discount, customer lifetime value, CLV, LTV.

@@ -1,3 +1,8 @@
+---
+kind: table
+name: usage_metrics
+---
+
 # Table public.usage_metrics
 
 Product usage of a customer on a sampled day: API calls, active users, storage, reports and integrations. Keywords: usage, product usage, engagement, adoption, API calls, active users, storage, reports generated, integrations, power users, dormant accounts, health score, churn risk, low usage.
