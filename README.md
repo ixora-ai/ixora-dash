@@ -16,36 +16,46 @@ Dash is a team of AI agents that answers questions about a company's data in pla
 
 The leader sends each question to the Analyst, which answers it with SQL, or to the Engineer, which builds views that make recurring questions faster. Both agents read the company's data in Postgres and their context in MongoDB.
 
+## Set up Ixora
+
+Skip this section if you already have an Ixora instance and the `ixora` CLI signed in to it.
+
+Paste this prompt into a coding agent. It installs the CLI and starts an instance on your machine with Docker or Podman.
+
+```text
+Set up Ixora on this machine. Download
+https://github.com/ixora-ai/ixora/releases/latest/download/setup.md
+with curl, read the whole file, and follow it exactly.
+```
+
+Then configure a model provider, such as Anthropic:
+
+```bash
+ixora models providers add anthropic
+```
+
+The [models guide](https://ixora-docs.mintlify.app/guides/setup/models) lists the other providers.
+
+To install Ixora by hand, follow the [installation guide](https://ixora-docs.mintlify.app/home/installation). To run it somewhere other than your own machine, see [Deploy Ixora](https://ixora-docs.mintlify.app/guides/deploy/overview).
+
+This demo starts its databases next to the instance, so it needs an instance that runs on your own machine.
+
 ## Quick start
 
 You need these before you start:
 
 - Docker or Podman with compose.
 - Python 3.10 or later.
-- An Ixora 1.1 instance on the same machine, with the `ixora` CLI signed in to it and a model provider configured. Step 1 sets one up if you do not have one.
+- An Ixora 1.1 instance on the same machine, set up as described above.
 
-1. If you do not have Ixora yet, paste this prompt into a coding agent such as Claude Code, IBM Bob or Cursor. It installs the CLI, starts an instance in `~/ixora`, and tells you how to create the admin user and sign in.
-
-   ```text
-   Set up Ixora on this machine. Download
-   https://github.com/ixora-ai/ixora/releases/latest/download/setup.md
-   with curl, read the whole file, and follow it exactly.
-   ```
-
-   Then store a key for a model provider, because the agents need a model to run:
-
-   ```bash
-   ixora models providers add anthropic
-   ```
-
-2. Clone this repository and run the rest of the commands from its root:
+1. Clone this repository and run the rest of the commands from its root:
 
    ```bash
    git clone https://github.com/ixora-ai/ixora-dash.git
    cd ixora-dash
    ```
 
-3. Copy the example settings file:
+2. Copy the example settings file:
 
    ```bash
    cp example.env .env
@@ -53,7 +63,7 @@ You need these before you start:
 
    Open `.env` and set the six passwords it lists. The two MongoDB login passwords (`DASH_CTX_RO_PASSWORD` and `DASH_CTX_RW_PASSWORD`) may use only letters, digits and `-._~`. If you use Podman, also set `COMPOSE="podman compose"`. If your instance does not run from the Ixora release compose file, set `IXORA_NETWORK` to its network, which `docker network ls` or `podman network ls` lists.
 
-4. Run the setup script, which starts the databases, loads the data and the context, and applies the agents and the team to your instance:
+3. Run the setup script, which starts the databases, loads the data and the context, and applies the agents and the team to your instance:
 
    ```bash
    scripts/setup.sh
@@ -61,7 +71,7 @@ You need these before you start:
 
    The script prints each step as it runs it and ends with `==> Done`.
 
-5. Ask the team a question:
+4. Ask the team a question:
 
    ```bash
    ixora teams run dash 'What is our current MRR?'
@@ -96,7 +106,6 @@ ixora agents run dash-analyst 'What is our ARPA by plan?'
 
 - [How Dash works](docs/how-it-works.md) explains how the agents know the data, how they learn, and what limits them.
 - [Setup details and customizing Dash](docs/setup-and-customize.md) explains what the setup script does, how to change the context or the data, and how to remove Dash.
-- The Ixora [installation guide](https://ixora-docs.mintlify.app/home/installation) covers other ways to install Ixora, and the [quickstart](https://ixora-docs.mintlify.app/home/quickstart) shows how to choose a model.
 
 ## License
 
