@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This repository is Agno's dash rebuilt for Ixora 1.1. It holds no application code: it is manifests, context and scripts that `scripts/setup.sh` applies to a running Ixora instance with the `ixora` CLI. The company's data is in a local Postgres container and the agents' context, saved queries and view notes are in a local MongoDB container. README.md explains what each part does for a user.
+This repository is Agno's dash rebuilt for Ixora 1.1. It holds no application code: it is manifests, context and scripts that `scripts/setup.sh` applies to a running Ixora instance with the `ixora` CLI. The company's data is in a local Postgres container and the agents' context, saved queries and view notes are in a local MongoDB container. README.md is the quick start, and docs/how-it-works.md explains what each part does for a user.
 
 ## Layout
 
