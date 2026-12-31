@@ -6,8 +6,8 @@ This repository is Agno's dash rebuilt for Ixora 1.1. It holds no application co
 
 | Path | Holds |
 |---|---|
-| `agents/analyst/`, `agents/engineer/` | `ixora/v3` agent manifests (`agent.yaml`) and their `instructions.md` |
-| `teams/dash/` | The team manifest (`kind: Team`, coordinate mode) and the leader's instructions |
+| `agents/analyst/`, `agents/engineer/` | `ixora/v3` agent manifests (`agent.md`), with the instructions as the body |
+| `teams/dash/` | The team manifest (`team.md`, `kind: Team`, coordinate mode), with the leader's instructions as the body |
 | `context/` | The curated context, one Markdown file per table or topic, each with `kind` and `name` front matter. The single source of truth; `scripts/load_context.py` loads it into MongoDB |
 | `skills/dash-workflow/` | `SKILL.md`: the steps the agents follow and which MongoDB tool to use for what. It holds no context |
 | `scripts/generate_data.py` | Creates and loads the six `public` tables; deterministic per seed; standard library only |
